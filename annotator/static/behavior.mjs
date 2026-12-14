@@ -208,16 +208,34 @@ export function flowProblems(d) {
   for (const r of d.windows || []) {
     if (r.visualOnly) {
       const step = nodes.find((n) => n.id === r.targets?.[0]);
-      if (r.action !== 'guide' || r.targets?.length !== 1 || !step ||
-          !range(r.start) || !range(r.end) || r.start >= r.end || r.end - r.start > 5000 ||
-          r.start < step.start || r.end > step.end)
+      if (
+        r.action !== 'guide' ||
+        r.targets?.length !== 1 ||
+        !step ||
+        !range(r.start) ||
+        !range(r.end) ||
+        r.start >= r.end ||
+        r.end - r.start > 5000 ||
+        r.start < step.start ||
+        r.end > step.end
+      )
         problem(step?.id, '视觉标注的时段必须在关联细标内');
       else {
         const times = new Set(visualSeconds(r.start, r.end));
         const track = r.cueTrack ?? [];
-        if (!Array.isArray(track) || track.some((key) => !times.has(key?.time) ||
-            (key.cue && !['point', 'box'].includes(key.cue.type))) ||
-            (r.visualReviewed && new Set(track.map((key) => key.time)).size !== times.size))
+        if (
+          !times.size ||
+          !Array.isArray(track) ||
+          track.length > times.size ||
+          (r.cue && !track.some((key) => key?.time === r.frame && key.cue)) ||
+          track.some(
+            (key, i) =>
+              !times.has(key?.time) ||
+              (i && key.time <= track[i - 1].time) ||
+              (key.cue && !['point', 'box'].includes(key.cue.type))
+          ) ||
+          (r.visualReviewed && new Set(track.map((key) => key.time)).size !== times.size)
+        )
           problem(step.id, '核对逐秒视觉标注及复核状态');
       }
       continue;

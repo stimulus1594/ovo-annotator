@@ -587,9 +587,18 @@ kbd {
   border-radius: 2px;
   transform: rotate(45deg);
 }
-.visualMark.off::after { background: white; }
-.visualMark.manual::after { background: #ce4039; border-color: #ce4039; }
-.visualMark.sel, .visualMark:hover { background: #d8f5e8; z-index: 2; }
+.visualMark.off::after {
+  background: white;
+}
+.visualMark.manual::after {
+  background: #ce4039;
+  border-color: #ce4039;
+}
+.visualMark.sel,
+.visualMark:hover {
+  background: #d8f5e8;
+  z-index: 2;
+}
 .visualKeys,
 .visualLinks {
   display: grid;
@@ -3269,4 +3278,292 @@ dialog.lab.auditDialog {
   #auditForm {
     max-height: none;
   }
+}
+
+.predictionPanel {
+  border: 1px solid #dadefb;
+  padding: 14px;
+  border-radius: 12px;
+  background: #f6f7ff;
+  display: grid;
+  gap: 8px;
+}
+.predictionLine {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.predictionPulse {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--main);
+  flex-shrink: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .predictionPulse {
+    animation: ovoPulse 1.7s ease-in-out infinite;
+  }
+}
+@keyframes ovoPulse {
+  50% {
+    opacity: 0.38;
+  }
+}
+#predictionPhase {
+  font-size: 14px;
+}
+#predictionClock {
+  color: var(--main);
+  font: 600 16px var(--mono);
+}
+#predictionInfo,
+#predictionDetail,
+#predictionHint {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+#predictionDetail:empty {
+  display: none;
+}
+#predictionHint {
+  color: #565f75;
+}
+.predictionPanel .row {
+  margin-top: 4px;
+}
+.predictionPanel button {
+  flex: 1;
+}
+
+/* A guidance interval is independent of an operation error. */
+.guide {
+  --color: #0b83b0;
+  --fg: #07618c;
+  --bar: #b9e7fb;
+  --bg: #ddf3fe;
+}
+.guideBar {
+  display: flex;
+  align-items: stretch;
+  gap: 5px;
+  margin: 0 11px 5px;
+  padding: 3px;
+  border: 1px solid #cce2ee;
+  border-radius: 10px;
+  background: #eef9fe;
+  flex-shrink: 0;
+}
+.guideBar button {
+  padding: 0 7px;
+  height: 32px;
+  font-size: 12px;
+  border: 0;
+  color: #036289;
+  background: transparent;
+  gap: 5px;
+}
+.guideBar #guideMode {
+  flex: 1;
+  justify-content: flex-start;
+}
+.guideBar #guideMode b {
+  border-radius: 6px;
+  background: #d2edf9;
+  padding: 0 5px;
+  font: 600 12px/19px var(--mono);
+  color: #07618c;
+}
+.guideBar #guideMode small {
+  font-size: 11px;
+  margin-left: 2px;
+}
+.guideBar #guideMode[aria-pressed='true'] {
+  background: #086e98;
+  color: white;
+}
+.guideBar #guideMode[aria-pressed='true'] small {
+  color: white;
+}
+.guideBar button:hover {
+  background: #d6effa;
+}
+.guideBar #addGuide {
+  background: white;
+  box-shadow: 0 1px 3px #07465b20;
+}
+.guideItem .guideInfo {
+  display: flex;
+  gap: 6px;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: #086e98;
+  flex-wrap: wrap;
+}
+.guideInfo small {
+  color: #966214;
+}
+.guideInfo .ok {
+  color: #117655;
+}
+.guideItem strong {
+  margin-top: 4px;
+}
+.guideEditor .row {
+  gap: 5px;
+  margin: 0;
+}
+.guideEditor .row label {
+  min-width: 0;
+}
+.guideEditor input[type='color'] {
+  height: 34px;
+  padding: 2px;
+}
+.guideEditor textarea {
+  min-height: 53px;
+  resize: vertical;
+}
+.guideEditor .guideFormBlock {
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.guideEditor .guideFormBlock h3 {
+  font-size: 14px;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.guideEditor .guideFormBlock small,
+#guideMissing {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #667288;
+  font-weight: 400;
+}
+.guideEditor .guideToggle,
+.guideEditor .guideTarget {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 7px;
+  border-radius: 6px;
+  background: #f1f4f9;
+  cursor: pointer;
+  margin: 0;
+}
+.guideEditor .guideToggle:has(:checked),
+.guideTarget:has(:checked) {
+  background: #ddf3fe;
+  color: #06678e;
+}
+.guideEditor input[type='checkbox'] {
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  accent-color: #0879a8;
+}
+.guideEditor .guideShapes {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+.guideEditor .guideShapes button,
+.guideEditor .guideListen button {
+  font-size: 12px;
+  height: 31px;
+  padding: 0 5px;
+  gap: 3px;
+}
+.guideEditor .guideListen button {
+  flex: 1;
+}
+#guideTargets {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  max-height: 137px;
+  overflow: auto;
+}
+#guideTargets small {
+  margin-left: auto;
+}
+#guideShapeData {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#activePrompt {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 3px 9px;
+  background: #0a587dde;
+  color: white;
+  border: 1px solid #8ddfff88;
+  font-size: 12px;
+  height: 30px;
+  max-width: 70%;
+  white-space: normal;
+}
+#activePrompt:hover {
+  background: #0a7fab;
+}
+#screen:has(#hint:not([hidden])) #speechCaption {
+  bottom: auto;
+  top: 48px;
+}
+#side:has(.guideBar) .filters {
+  justify-content: space-between;
+  gap: 4px;
+  padding-inline: 13px;
+}
+#side:has(.guideEditor) {
+  container-type: inline-size;
+}
+@container (max-width:340px) {
+  .guideEditor .guideShapes svg {
+    display: none;
+  }
+  .guideEditor .guideFormBlock {
+    padding: 8px;
+  }
+  .guideEditor {
+    padding: 10px;
+  }
+  .guideEditor .field input {
+    padding-inline: 4px;
+  }
+}
+@media (max-height: 830px) {
+  .work {
+    --lane: 24px;
+  }
+}
+
+.combinedModes {
+  display: block;
+  color: #07618c;
+  font-size: 11px;
+  margin-top: 3px;
+}
+body > #toast {
+  pointer-events: none;
+  bottom: auto;
+  top: 68px;
+  max-width: 80vw;
+}
+#guideTargets .guideTarget {
+  flex-shrink: 0;
+}
+.guideBar #guideMode[aria-pressed='true'] b {
+  background: white;
 }

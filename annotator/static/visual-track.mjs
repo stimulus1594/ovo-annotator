@@ -1,39 +1,49 @@
+// Allow rounding to a decoded frame, never hold or interpolate a position.
 const frameTolerance = 0.017;
 
 export function visualSeconds(start, end) {
-  return Array.from({ length: Math.ceil((Math.round(end * 1000) - Math.round(start * 1000)) / 1000) },
-    (_, i) => Math.round((start + i) * 1000) / 1000);
+  const origin = Math.round(start * 1000);
+  const count = Math.ceil((Math.round(end * 1000) - origin) / 1000);
+  if (!Number.isFinite(count) || count <= 0 || count > 5000) return [];
+  return Array.from({ length: count }, (_, i) => (origin + i * 1000) / 1000);
+}
+
+// Downsample long requests only at real sample times. The editor still lists every second.
+export function visualSamples(start, end, limit) {
+  const times = visualSeconds(start, end);
+  if (times.length <= limit) return times;
+  if (limit <= 1) return times.slice(0, limit);
+  return Array.from(
+    { length: limit },
+    (_, i) => times[Math.round((i * (times.length - 1)) / (limit - 1))]
+  );
 }
 
 export const isVisualWindow = (w) =>
   w.action === 'guide' && (w.visualOnly || w.cue || w.cueTrack?.length);
 
 export const visualFrames = (w) =>
-  w.cueTrack ?? (w.cue ? [{ time: w.frame ?? w.start, cue: w.cue }] : []);
+  w?.cueTrack ?? (w?.cue ? [{ time: w.frame ?? w.start, cue: w.cue }] : []);
+
+export function pendingSecond(w, after = -Infinity) {
+  const done = new Set(visualFrames(w).map((row) => row.time));
+  const missing = visualSeconds(w.start, w.end).filter((at) => !done.has(at));
+  return missing.find((at) => at > after) ?? missing[0];
+}
 
 export function visualAt(w, t) {
-  if (!w || t < w.start || t >= w.end) return null;
-  // Manual OVO hints may carry an explicit interval. For sampled tracks,
-  // never extrapolate a marker past the last observation or across occlusion.
-  if (w.displayEnd != null && t >= w.displayEnd) return null;
-  if (!w.cueTrack?.length && w.displayEnd != null)
-    return t >= (w.frame ?? w.start) ? (w.cue ?? null) : null;
+  if (!w || t < w.start || t >= w.end || (w.displayEnd != null && t >= w.displayEnd)) return null;
   const frames = visualFrames(w);
-  const i = frames.findIndex((row) => row.time >= t);
-  const next = frames[i],
-    prev = frames[i < 0 ? frames.length - 1 : i - 1];
-  if (next?.time === t) return next.cue;
-  if (prev?.cue && next?.cue && prev.cue.type === next.cue.type &&
-      (!w.visualOnly || Math.round((next.time - prev.time) * 1000) <= 1000)) {
-    const ratio = (t - prev.time) / (next.time - prev.time);
-    const cue = { ...prev.cue };
-    for (const key of ['x', 'y', 'x2', 'y2', 'radius'])
-      if (Number.isFinite(cue[key]) && Number.isFinite(next.cue[key]))
-        cue[key] += (next.cue[key] - cue[key]) * ratio;
-    return cue;
+  // Imported tracks can contain old observations off the one-second grid.
+  let low = 0,
+    high = frames.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (frames[mid].time < t) low = mid + 1;
+    else high = mid;
   }
-  const near = [prev, next]
-    .filter(Boolean)
-    .sort((a, b) => Math.abs(a.time - t) - Math.abs(b.time - t))[0];
+  const prev = frames[low - 1],
+    next = frames[low];
+  const near = !next || (prev && t - prev.time < next.time - t) ? prev : next;
   return near && Math.abs(near.time - t) <= frameTolerance ? near.cue : null;
 }

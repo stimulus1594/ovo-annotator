@@ -2,6 +2,7 @@ import { startPrediction } from './prediction.mjs';
 import { $, esc, click, bind, modal, opts, notify, download } from './ui.mjs';
 import { between, round, readDoc } from './core.mjs';
 import { gaps } from './progress.mjs';
+import { visualSamples } from './visual-track.mjs';
 import { sample } from './media.mjs';
 import { audioClip } from './case-files.mjs';
 import { predictionDoc } from './astra-format.mjs';
@@ -250,7 +251,7 @@ export function autoSheet(ctx, r) {
     $('refInputs').hidden = audioOnly;
     $('aiPrivacy').textContent = audioOnly
       ? '只发送豆包声和时间。复制当前稿，替换选段内的豆包原话，保留参考步骤与指导窗口。'
-      : '发送目标、时间、最多 96 张 JPEG' +
+      : '发送目标、时间和逐秒画面，超过 96 秒时均匀选取 96 张 JPEG' +
         (voice?.checked ? ' 和人声 WAV' : '') +
         '。不发送豆包声、文件名或已有标注。另存独立候选稿。';
     $('promptText').textContent = config.prompts?.[mode.value] || '请更新本机启动程序';
@@ -319,7 +320,8 @@ export function autoSheet(ctx, r) {
           end,
           (i, n) => job.report('本地抽帧', i + ' / ' + n + ' 帧'),
           96,
-          job.signal
+          job.signal,
+          visualSamples(start,end,96)
         );
       const reply = await job.predict(payload);
       if (reply.profile !== profile) throw Error('服务版本不匹配，请更新启动程序');
