@@ -1,0 +1,82 @@
+{
+  "schema": "ovo-video-v1",
+  "video": {
+    "id": "gpu",
+    "title": "显卡检查与盖板操作",
+    "source": "R129-25Aug-GraphicsCard",
+    "offset": 153,
+    "duration": 30,
+    "goal": "检查机箱内的显卡与卡扣。",
+    "sha256": "bf04ab09705cdd1c834fc50762ef36c572e4e7ab775e33ab77bd52b263997c35"
+  },
+  "author": "GPT-6.3 · 11:45:52",
+  "goal": "检查显卡固定结构。操作要求是向下拉开左侧金属盖板，检查期间保持打开。",
+  "events": [
+    {
+      "id": "c1",
+      "kind": "coarse",
+      "parent": "",
+      "label": "检查显卡固定结构",
+      "evidence": "画面对准两张显卡及其左侧的金属固定盖板，手操作盖板后镜头靠近固定区域。",
+      "start": 23.5,
+      "end": 29.5,
+      "source": "gpt-6.3-astra",
+      "reviewed": false
+    },
+    {
+      "id": "f1",
+      "kind": "fine",
+      "parent": "c1",
+      "label": "拉开左侧金属盖板",
+      "evidence": "手指接触左侧带孔盖板，随后盖板翻开，原先被遮住的深色凹槽露出。",
+      "start": 24.5,
+      "end": 26.5,
+      "source": "gpt-6.3-astra",
+      "reviewed": false
+    },
+    {
+      "id": "f2",
+      "kind": "fine",
+      "parent": "c1",
+      "label": "推回左侧金属盖板",
+      "evidence": "手再次接触打开的盖板，28秒时带孔金属面重新覆盖凹槽，手撤开后仍处于闭合位置。",
+      "start": 27,
+      "end": 28.5,
+      "source": "gpt-6.3-astra",
+      "reviewed": false
+    },
+    {
+      "id": "e1",
+      "kind": "error",
+      "parent": "f2",
+      "label": "检查期间合上盖板",
+      "evidence": "此前已露出的凹槽被带孔盖板重新覆盖，随后镜头仍在近距离查看显卡固定区域，未见盖板再次打开。",
+      "start": 27.5,
+      "end": 28,
+      "category": "状态",
+      "correction": "向下拉开左侧金属盖板，并在检查期间保持打开。",
+      "until": 29.5,
+      "cue": {
+        "type": "point",
+        "x": 0.34,
+        "y": 0.55,
+        "x2": 0,
+        "y2": 0
+      },
+      "source": "gpt-6.3-astra",
+      "reviewed": false
+    }
+  ],
+  "run": {
+    "model": "gpt-6.3-astra",
+    "provider": "Codex CLI",
+    "frameCount": 12,
+    "seconds": 17.23,
+    "start": 23.5,
+    "end": 29.5,
+    "goal": "检查显卡固定结构。操作要求是向下拉开左侧金属盖板，检查期间保持打开。"
+  },
+  "revision": "6c416a27-3bed-4682-9152-445fbdd11d74",
+  "updatedAt": "2026-12-14T03:45:52.249Z",
+  "state": "draft"
+}
