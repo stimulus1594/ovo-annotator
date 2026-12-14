@@ -1,0 +1,20 @@
+{
+  "file": "source-excerpt.mp4",
+  "sha256": "c0836a61e97de322c65a724d017bad8fcdbff1c9e068db1d9f54db31a3ecac89",
+  "bytes": 1338327,
+  "frames": 734,
+  "first_pts": 30.00764299338468,
+  "last_pts": 59.97440363936693,
+  "source_file": "R0027-12-GoPro.mp4",
+  "source_start": 30.0,
+  "source_end": 60.0,
+  "audio": false,
+  "display_size": [
+    512,
+    288
+  ],
+  "model_size": [
+    128,
+    128
+  ]
+}
