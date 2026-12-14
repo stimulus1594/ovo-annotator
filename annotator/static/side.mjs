@@ -2,7 +2,7 @@ import { leaves, baseRule } from './requirements.mjs';
 import { categories, kinds, order, time, uid, round, validCue, issues, between } from './core.mjs';
 import { $, icon, click, bind, esc, opts, notify } from './ui.mjs';
 import { flowProblems, eventsAt } from './behavior.mjs';
-import { visualFrames } from './visual-track.mjs';
+import { changeEventKind, hasTypeDataLoss } from './editor-state.mjs';
 
 const side = $('side');
 const kindLabels = {
@@ -28,8 +28,7 @@ export function sidebar(S, media, commit, onDraftChange) {
     tools = false,
     scroll = 0,
     before = '',
-    active = '',
-    keyTime = 0;
+    active = '';
   const events = () => S.doc.events;
   const dirty = () => !!S.edit && before !== JSON.stringify(S.edit);
   function leave(force = false) {
@@ -142,29 +141,7 @@ export function sidebar(S, media, commit, onDraftChange) {
     media.timeline();
   }
   function setType(e, kind) {
-    e.kind = kind;
-    e.parent = '';
-    if (kind !== 'coarse' && kind !== 'fine') delete e.criterion;
-    for (const key of [
-      'gates',
-      'versions',
-      'requirement',
-      'from',
-      'needsDialogue',
-      'optional',
-      'changes',
-      'parts',
-      'result',
-      'skipWindow',
-      'targets',
-      'modes',
-      'promptId',
-      'sourceIds',
-      'recoveryIds',
-    ])
-      delete e[key];
-    for (const k of ['cue', 'category', 'until', 'correction', 'textOnlyReason', 'cueRating'])
-      delete e[k];
+    changeEventKind(e, kind);
     if (kind === 'error') {
       e.category = '其他';
       e.until = Math.min(S.doc.video.duration, round(e.end + 2));
@@ -189,77 +166,6 @@ export function sidebar(S, media, commit, onDraftChange) {
     if (!e || !leave()) return;
     start(structuredClone(e));
     media.seek(e.kind === 'error' ? e.end : e.start);
-  }
-  function selectVisual(id, at) {
-    if (S.edit?.kind === 'visual' && S.edit.id === id) return focusKey(at);
-    const w = S.doc.windows?.find((row) => row.id === id && row.action === 'guide');
-    if (!w || !leave()) return;
-    keyTime = at;
-    start(structuredClone({ ...w, kind: 'visual', cueTrack: visualFrames(w) }));
-    media.seek(at);
-  }
-  function focusKey(at) {
-    const w = S.edit;
-    if (!between(at, w.start, w.end) || at === w.end) return notify('请选择指导窗口内的时间');
-    keyTime = at;
-    media.draw(null);
-    media.seek(at);
-    visualEditor();
-  }
-  function changeKey(cue, remove = false) {
-    const w = S.edit;
-    w.cueTrack = w.cueTrack.filter((row) => row.time !== keyTime);
-    if (!remove) w.cueTrack.push({ time: keyTime, cue });
-    w.cueTrack.sort((a, b) => a.time - b.time);
-    w.visualReviewed = false;
-    visualEditor();
-    media.timeline();
-  }
-  function saveVisual(reviewed) {
-    if (media.isDrawing()) return notify('请先完成画面标记或退出绘制');
-    const { kind, ...w } = structuredClone(S.edit);
-    const first = w.cueTrack.find((row) => row.cue);
-    if (reviewed && !first) return notify('没有可复核的视觉提示');
-    if (!first) w.cueTrack = [];
-    w.cue = first?.cue;
-    w.frame = first?.time ?? null;
-    w.visualReviewed = reviewed;
-    delete w.displayEnd;
-    const types = w.cueTrack.flatMap((row) => row.cue ? [row.cue.type] : []);
-    w.modes = [...new Set([...(w.modes || []).filter((m) => m === 'text' || m === 'voice'), ...types])];
-    if (!w.modes.length) w.modes = ['text'];
-    if (w.preferred && /^(点|箭头|框|矩形框)$/.test(w.preferred))
-      w.preferred = { point: '点', box: '框', arrow: '箭头' }[first?.cue.type] || '文字';
-    const next = S.doc.windows.map((row) => row.id === w.id ? w : row);
-    const problem = flowProblems({ ...S.doc, windows: next })[0];
-    if (problem) return notify(problem.msg);
-    leave(true);
-    commit((doc) => {
-      doc.windows = next;
-      if (doc.astra?.reviews) delete doc.astra.reviews['guidance:' + w.id];
-    });
-    if (first) selectVisual(w.id, keyTime);
-  }
-  function visualEditor() {
-    const w = S.edit;
-    const row = w.cueTrack.find((r) => r.time === keyTime);
-    const label = (cue) => ({ point: '点', box: '矩形框', arrow: '箭头' }[cue?.type] || '不可见');
-    side.innerHTML = `<div class="head"><button class="mini" id="back" aria-label="返回列表">${icon('back')}</button><h2>编辑标注</h2><span class="meta">${w.visualReviewed ? '已复核' : '待复核'}</span></div>
-      <div class="editor"><h3>视觉提示</h3><p>${esc(w.correction || '')}</p>
-      <div class="row"><label class="flex">关键帧（秒）<input id="keyTime" type="number" step=".001" min="${w.start}" max="${w.end}" value="${keyTime}"></label><button id="usePlayhead" class="mini" title="使用播放位置" aria-label="使用播放位置">${icon('locate')}</button></div>
-      <div class="minirow"><button id="drawVisualPoint">${icon('dot', 15)}标点</button><button id="drawVisualBox">${icon('locate', 15)}画框</button><button id="hideVisualKey">不可见</button>${row ? `<button id="removeVisualKey" class="mini" title="删除关键帧" aria-label="删除关键帧">${icon('trash', 15)}</button>` : ''}</div>
-      <div class="visualKeys">${w.cueTrack.map((key) => `<button data-key="${key.time}" aria-pressed="${key.time === keyTime}"><span>${time(key.time)}</span><span>${label(key.cue)}</span></button>`).join('')}</div></div>
-      <div class="foot"><button id="saveVisual">保存草稿</button><button class="primary" id="reviewVisual">${icon('check')}确认复核</button></div>`;
-    click('back', () => { if (leave()) list(); });
-    $('keyTime').onchange = (ev) => focusKey(round(ev.target.valueAsNumber));
-    click('usePlayhead', () => focusKey(media.now()));
-    bind(side, '[data-key]', (el) => focusKey(+el.dataset.key));
-    click('drawVisualPoint', () => media.draw('point', keyTime));
-    click('drawVisualBox', () => media.draw('box', keyTime));
-    click('hideVisualKey', () => { media.draw(null); changeKey(null); });
-    if (row) click('removeVisualKey', () => { media.draw(null); changeKey(null, true); });
-    click('saveVisual', () => saveVisual(false));
-    click('reviewVisual', () => saveVisual(true));
   }
   function add(kind) {
     if (!leave()) return;
@@ -300,7 +206,6 @@ export function sidebar(S, media, commit, onDraftChange) {
     media.range();
   }
   function editor() {
-    if (S.edit.kind === 'visual') return visualEditor();
     const e = S.edit,
       old = events().find((v) => v.id === e.id),
       k = e.kind;
@@ -318,12 +223,12 @@ export function sidebar(S, media, commit, onDraftChange) {
     ) => `<label>${title}<div class="field"><input id="${key}" type="number" step="0.001" min="0" max="${S.doc.video.duration}" value="${e[key]}">
       <button class="mini" data-stamp="${key}" title="使用当前播放时间" aria-label="将${title}设为当前时间">${icon('in', 15)}</button></div></label>`;
     const link = `<label>${fine ? '所属阶段' : qa ? '问答后接续的动作（可选）' : '目标细动作'}<select id="parent">${opts([['', '暂未关联'], ...parents.map((v) => [v.id, v.label + ' · ' + v.start + 's'])], e.parent)}</select></label>`;
-    side.innerHTML = `<div class="head"><button class="mini" id="back" aria-label="返回列表">${icon('back')}</button><h2>${old ? '编辑标注' : '新增标注'}</h2><span class="meta">${esc(e.source)} · ${e.reviewed ? '已确认' : '待复核'}</span></div>
+    side.innerHTML = `<div class="head"><button class="mini" id="back" aria-label="返回列表">${icon('back')}</button><h2>${old ? '编辑标注' : '新增标注'}</h2><span class="meta">${esc(e.source)} · 审核：${e.reviewed ? '已确认' : '待复核'}</span></div>
       <div class="editor">
         <div class="modes">${choices.map(([key, title]) => `<button data-kind="${key}" class="${key} ${key === k ? 'active' : ''}">${title}</button>`).join('')}</div>
         <div class="row">${stamp('start', '开始（秒）') + stamp('end', '结束（秒）')}</div>
         <label>${kindLabels[k]}<input id="label" maxlength="160" placeholder="${placeholders[k]}" value="${esc(e.label)}"></label>
-        ${fine || k === 'coarse' ? `<label>完成标准<input id="criterion" maxlength="300" placeholder="什么结果出现才算完成？" value="${esc(e.criterion)}"></label>` : ''}
+        ${fine || k === 'coarse' ? `<label>完成标准（确认前必填）<input id="criterion" maxlength="300" placeholder="什么结果出现才算完成？" value="${esc(e.criterion)}"></label>` : ''}
         ${
           fine && !e.parts?.length
             ? `<label>动作结束时的结果<select id="result">${opts(
@@ -336,6 +241,7 @@ export function sidebar(S, media, commit, onDraftChange) {
               )}</select></label>`
             : ''
         }
+        ${fine ? `<p class="footnote">动作结果与标注审核是两种状态。结果在动作结束后生效，左侧行为树显示当前播放时刻的状态；手动状态记录可覆盖同一时刻的结果。${e.parts?.length ? '此动作包含多个片段，请在“编辑行为树 → 状态记录”中记录核验结果。' : ''}</p><button id="resultAt">查看动作结束时状态</button>` : ''}
         ${
           error
             ? `<label>错误类别<select id="category">${opts(
@@ -394,10 +300,15 @@ export function sidebar(S, media, commit, onDraftChange) {
         </div>`
             : ''
         }
-        <p class="footnote">${k === 'issue' ? '写明结论后点确认，未解决的疑问会阻止验收。' : '保存后保持待复核。对照画面核实内容和时间后，可直接确认。'}</p>
+        <p class="footnote">${k === 'issue' ? '写明结论后点确认，未解决的疑问会阻止验收。' : '“确认标注”表示已复核内容，不会自动把动作记为完成。保存草稿（或改为待复核）会保存当前修改并取消审核确认。'}</p>
         ${e.sourceIds?.length ? `<p class="footnote">原始事件 #${esc(e.sourceIds.join('、#'))} · 原片偏移 +${S.doc.video.offset} s</p>` : ''}
       </div>
-      <div class="foot">${old ? `<button id="remove" class="mini" title="删除标注" aria-label="删除标注">${icon('trash')}</button>` : ''}<button id="save">保存草稿</button><button class="primary" id="confirm">${icon('check')}确认标注</button></div>`;
+      <div class="foot">${old ? `<button id="remove" class="mini" title="删除标注" aria-label="删除标注">${icon('trash')}</button>` : ''}<button id="save">${e.reviewed ? '改为待复核' : '保存草稿'}</button><button class="primary" id="confirm">${icon('check')}确认标注</button></div>`;
+    if (fine) click('resultAt', () => {
+      if (!between(e.end, 0, S.doc.video.duration)) return notify('请先填写有效的结束时间');
+      media.seek(e.end);
+      onDraftChange();
+    });
     for (const key of [
       'label',
       'criterion',
@@ -431,16 +342,11 @@ export function sidebar(S, media, commit, onDraftChange) {
     });
     bind(side, '[data-kind]', (b) => {
       if (b.dataset.kind === k) return;
-      const next = { ...e };
-      setType(next, b.dataset.kind);
-      const losesFields = Object.entries(e).some(([key, value]) =>
-        key !== 'kind' &&
-        (Array.isArray(value) ? value.length > 0 : !!value) &&
-        next[key] !== value
-      );
-      if (losesFields && !confirm('切换类型会清除当前类型的部分字段，继续吗？')) return;
-      for (const key of Object.keys(e)) if (!Object.hasOwn(next, key)) delete e[key];
-      Object.assign(e, next);
+      if (
+        hasTypeDataLoss(e, b.dataset.kind) &&
+        !confirm('切换类型会清除不适用于新类型的完成标准、前置、状态记录或提示内容，继续吗？')
+      ) return;
+      setType(e, b.dataset.kind);
       media.draw(null);
       editor();
       onDraftChange();
@@ -574,21 +480,18 @@ export function sidebar(S, media, commit, onDraftChange) {
     reset,
     list,
     select,
-    selectVisual,
     add,
     leave,
     dirty,
     mark,
     timeChange,
     drawn(c) {
-      const cue = {
+      S.edit.cue = {
         ...c,
         color: '#e5483f',
         ...(c.type === 'point' ? { radius: 0.016 } : { width: 5 }),
         ...(c.type === 'arrow' ? { role: 'movement' } : {}),
       };
-      if (S.edit.kind === 'visual') return changeKey(cue);
-      S.edit.cue = cue;
       delete S.edit.cueRating;
       redraw();
     },
