@@ -1,0 +1,40 @@
+{
+  "official_project": "https://holoassist.github.io/",
+  "official_code": "https://github.com/Ember-HoloAssist/holoassist-release",
+  "code_revision": "f53ad2b5c3889784ef068e11fea10ba4ecf99970",
+  "license": "https://cdla.dev/permissive-2-0/",
+  "label_files": [
+    {
+      "name": "data-splits-v1_2.zip",
+      "url": "https://holoassist.github.io/label_files/data-splits-v1_2.zip",
+      "sha256": "e10674e7ac32957386d5e88afa60acf3335251b92ba2f8cfb97a736dc85e1621",
+      "bytes": 10554
+    },
+    {
+      "name": "data-annotation-trainval-v1_1.json",
+      "url": "https://hl2data.z5.web.core.windows.net/holoassist-data-release/data-annotation-trainval-v1_1.json",
+      "sha256": "cc7898b49958a62fe021ae2ffa53a709c3fd6f45fd3f893960b8aac6d13dfe9c",
+      "bytes": 117011015
+    },
+    {
+      "name": "labels_20240719_2221_label2idx.json",
+      "url": "https://raw.githubusercontent.com/Ember-HoloAssist/holoassist-release/f53ad2b5c3889784ef068e11fea10ba4ecf99970/src/data_2221/labels_20240719_2221_label2idx.json",
+      "sha256": "59c48df3194d70cf47a19a9a749a467f62387393b7aeef1baa179c626a4c53f5",
+      "bytes": 48409
+    },
+    {
+      "name": "labels_20240719_2221_classes.json",
+      "url": "https://raw.githubusercontent.com/Ember-HoloAssist/holoassist-release/f53ad2b5c3889784ef068e11fea10ba4ecf99970/src/data_2221/labels_20240719_2221_classes.json",
+      "sha256": "9d8790eff23f68a5d30048ec0d0df8594ed2c598ea6068cf4c6e41a14ce26c21",
+      "bytes": 18641274
+    }
+  ],
+  "video_file": {
+    "member": "R0027-12-GoPro/Export_py/Video_pitchshift.mp4",
+    "offset": 3362816,
+    "bytes": 114603761,
+    "archive": "https://hl2data.z5.web.core.windows.net/holoassist-data-release/video_pitch_shifted.tar",
+    "etag": "\"0x8DC8C9DD88CD02E\"",
+    "sha256": "d79e172c28ded7a52a7eef554e33b3003552ba7caa4d5b7b6a15dac627143567"
+  }
+}
