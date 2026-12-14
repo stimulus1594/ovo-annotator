@@ -232,7 +232,6 @@ async function test(browser, url) {
   console.log('Main window review passed', url);
 }
 async function testVisual(browser, url) {
-  if (url.startsWith('file:')) return;
   const { example } = await import('./static/core.mjs');
   const d = example('gpu');
   const point = (x) => ({ type: 'point', x, y: 0.5 });
@@ -280,10 +279,12 @@ async function testVisual(browser, url) {
     }, t);
   };
   await seek(2);
+  assert.equal(await sel('#overlay circle').count(), 0);
+  await seek(1);
   const x = await sel('#overlay circle')
     .first()
     .evaluate((c) => +c.getAttribute('cx') / c.ownerSVGElement.clientWidth);
-  assert.ok(Math.abs(x - 0.5) < 0.03, x);
+  assert.ok(Math.abs(x - 0.2) < 0.03, x);
   await seek(3.5);
   assert.equal(await sel('#overlay circle').count(), 0);
   await sel('[data-visual="W001"][data-key-time="3"]').click();
@@ -295,6 +296,11 @@ async function testVisual(browser, url) {
   await p.mouse.move(r.x + 0.55 * r.width, r.y + 0.65 * r.height, { steps: 4 });
   await p.mouse.up();
   assert.match(await sel('#side [data-key="3"]').innerText(), /矩形框/);
+  assert.equal(await sel('#keyTime, #usePlayhead').count(), 0);
+  for (const t of [0,2]) {
+    await sel('[data-key="'+t+'"]').click();
+    await sel('#hideVisualKey').click();
+  }
   await sel('#reviewVisual').click();
   assert.equal(await sel('#side .meta').innerText(), '已复核');
   await p.reload();
@@ -305,6 +311,11 @@ async function testVisual(browser, url) {
   await sel('[data-visual="W001"][data-key-time="3"]').click();
   assert.equal(await sel('#side .meta').innerText(), '已复核');
   assert.equal(await sel('#overlay rect').count(), 1);
+  await sel('#backToGuide').click();
+  assert.equal(await sel('#guideText').inputValue(), '视觉测试');
+  assert.equal(await sel('#guideFrame, [data-shape]').count(), 0);
+  await sel('#trackEdit').click();
+  assert.equal(await sel('#side [data-key]').count(), 5);
   await sel('#back').click();
   assert.equal(await sel('#label').inputValue(), '调整机箱位置');
   await sel('[data-linked-visual="W001"]').click();
@@ -335,6 +346,8 @@ async function testVisual(browser, url) {
   const manual = sel('[data-linked-visual]').filter({ hasText: '00:05.200' });
   await manual.click();
   assert.match(await sel('[data-key="6.2"]').innerText(), /待标注/);
+  assert.equal(await sel('[data-key="6.2"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await sel('#overlay circle').count(), 0);
   await sel('[data-key="6.2"]').click();
   await sel('#hideVisualKey').click();
   await sel('#reviewVisual').click();

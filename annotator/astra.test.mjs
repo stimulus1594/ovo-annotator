@@ -236,7 +236,7 @@ test('visual keyframes and review survive an Astra review package round trip', a
   const w = (await importCase(files, video, 'C001')).windows[0];
   assert.deepEqual(w.cueTrack, d.windows[0].cueTrack);
   assert.equal(w.visualReviewed, true);
-  assert.ok(Math.abs(visualAt(w, 3).x - 0.4) < 1e-8);
+  assert.equal(visualAt(w, 3), null);
   assert.equal(visualAt(w, 5), null);
   assert.equal(visualAt(w, 9), null);
 });
