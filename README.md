@@ -1,24 +1,30 @@
-# OVO 视频标注台 1.1
+# OVO 视频标注台 1.2.1
 
 在同一个窗口核对案例进度、行为树、视频和标注。支持 Windows、Mac、Linux，手工标注无需 Python、Node.js 或模型账号。
 
-**[下载三平台软件包](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.1.0/OVO-1.1-Windows-Mac-Linux.zip)**　·　**[阅读 Astra 数据集标注指南](Astra-Guide.md)**　·　[查看 1.1 发布说明](https://github.com/stimulus1594/ovo-annotator/releases/tag/v1.1.0)
+**[下载三平台软件包](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.2.1/OVO-1.2.1-Windows-Mac-Linux.zip)**　·　**[阅读 Astra 数据集标注指南](Astra-Guide.md)**　·　[查看 1.2.1 发布说明](https://github.com/stimulus1594/ovo-annotator/releases/tag/v1.2.1)
+
+## 1.2.1 更新
+
+- **多模态提示**　按 M 编辑文字、语音和画面标记。点时间轴“视觉”轨上的菱形，可以调整关键帧或标记遮挡。
+- **预标进度**　查看处理阶段、用时和可用的生成字数。可在同一页后台运行或取消，结果另存待审稿。
+- **审核与草稿**　行为树按节点暂存编辑，单独核对完成标准、执行结果和人工审核状态。
 
 ## 开始标注
 
-1. 解压软件。Windows x64 打开 `Windows/OVO.exe`，Mac 打开 `Mac/OVO.app`，Linux 按架构选择 `Linux/OVO-x86_64` 或 `Linux/OVO-arm64`。也可[下载离线 HTML](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.1.0/OVO-Offline.html)，用新版 Chrome 或 Edge 打开。
+1. 解压软件。Windows x64 打开 `Windows/OVO.exe`，Mac 打开 `Mac/OVO.app`，Linux 按架构选择 `Linux/OVO-x86_64` 或 `Linux/OVO-arm64`。也可[下载离线 HTML](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.2.1/OVO-Offline.html)，用新版 Chrome 或 Edge 打开。
 2. 点击左上角的 **选择目录**，选团队单独分发的“已完成”目录。也可以 **打开 ZIP** 直接读取压缩包。每例需要一个 MP4、`人声.wav` 和 `豆包声.wav`。
-3. 右上角新建署名稿。先观察画面、听人声，独立判断理想指导，再切换到豆包声核对实际回答。I、O 选区间，N 新增，E 报错。
+3. 右上角新建署名稿。先观察画面、听人声，独立判断理想指导，再切换到豆包声核对实际回答。I、O 选区间，N 新增，E 报错，M 标多模态提示。
 4. 案例列表中，红色表示未开始，黄色表示部分完成，绿色表示标注齐全且已复核。点缺项标签直接定位。**逐条审核 → 八项核对** 显示证据与文件的对应关系。
 5. 用 **案例核对** 记录同步依据和结局。导出 JSON 或 JSONL 留作完整备份。Astra 审核 ZIP、证据图、进度表和映射仅供内部审核。注意汇总包包含已开始的草稿。
 
 | 资料 | 用途 |
 | --- | --- |
-| [Astra 1.1 指南](Astra-Guide.md) | 双轨数据、GPT 预标、八项核对、审核与交付 |
+| [Astra 1.2.1 指南](Astra-Guide.md) | 双轨数据、GPT 预标、八项核对、审核与交付 |
 | [快速入门](Quickstart.txt) | 各平台启动方式与快捷键 |
-| [通用图文手册 PDF](OVO-1.0-Manual.pdf) · [Word](OVO-1.0-Manual.docx) | 1.0 基础功能与样片，新增操作以 1.1 指南为准 |
+| [通用图文手册 PDF](OVO-1.0-Manual.pdf) · [Word](OVO-1.0-Manual.docx) | 1.0 基础功能与样片，新增操作以 1.2.1 指南为准 |
 | [在线评测接口](Online-Guide.md) | 外部逐拍轨迹、回放与评分规则 |
-| [完整源码 ZIP](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.1.0/OVO-1.1-Source.zip) | 包含源码、测试、四段教学样片和手册 |
+| [完整源码 ZIP](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.2.1/OVO-1.2.1-Source.zip) | 包含源码、测试、四段教学样片和手册 |
 
 ![通用标注界面示例](OVO-Preview.jpg)
 
@@ -32,16 +38,16 @@ Mac 应用和离线版已实测。Windows 和 Linux 已交叉编译，仍需在�
 
 ## 协作开发
 
-### cmy-main：编辑保护与核验状态改进
+### 编辑保护与核验状态改进
 
-- 行为树按节点保留未保存的完成标准、前置条件和计划设置。切换节点、时间点或页签不会清空输入；关闭窗口和离开页面时会提醒。每个节点仍需点击 **保存节点**。
-- 粗标与细标互换时保留完成标准及原始证据编号；切换类型需要丢弃其他字段时先确认。
+- 行为树按节点保留未保存的完成标准、前置条件和计划设置。切换节点、时间点或页签不会清空输入。关闭窗口和离开页面时会提醒。每个节点仍需点击 **保存节点**。
+- 粗标与细标互换时保留完成标准及原始证据编号。切换类型需要丢弃其他字段时先确认。
 - 粗标、细标的 **完成标准** 在确认前必填，缺失会显示在质检中。旧稿仍可导入和保存草稿，补齐标准后再确认。
-- **确认标注** 修改的是审核状态；**动作结束时的结果** 决定结束后的动作状态。新增 **查看动作结束时状态**，避免停在开始帧时误以为状态未保存。已确认标注可点击 **改为待复核** 保存修改并撤回审核确认。多片段动作通过 **编辑行为树 → 状态记录** 记录结果。
+- **确认标注** 修改的是审核状态。**动作结束时的结果** 决定结束后的动作状态。新增 **查看动作结束时状态**，避免停在开始帧时误以为状态未保存。已确认标注可点击 **改为待复核** 保存修改并撤回审核确认。多片段动作通过 **编辑行为树 → 状态记录** 记录结果。
 
-本分支改动源码与离线打包配置；上方 v1.1.0 发布包仍是原版本。运行本分支请按下述源码启动方式操作。
+时间轴新增视觉关键帧。自动预标支持点和矩形框，手工提示仍支持箭头。
 
-在仓库根目录用 Python 3.9 或更新版本启动，打开 [本机工作台](http://127.0.0.1:8765/)。首次开发可从上面的完整源码包解压，代码集中在 `annotator/`。
+在仓库根目录用 Python 3.9 或更新版本启动，打开 [本机工作台](http://127.0.0.1:8765/)。代码集中在 `annotator/`。
 
 ~~~sh
 python3 -m annotator
