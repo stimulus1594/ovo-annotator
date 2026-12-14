@@ -71,11 +71,7 @@ const cueFrom = ([x, y, x2, y2], type, style) => ({
   ...(between(style?.stroke_width, 1, 20) ? { width: style.stroke_width } : {}),
 });
 const geometryOf = (cue) =>
-  cue
-    ? cue.type === 'point'
-      ? [cue.x, cue.y, cue.radius || 0.015]
-      : [cue.x, cue.y, cue.x2, cue.y2]
-    : [];
+  cue ? cue.type === 'point' ? [cue.x, cue.y, cue.radius || 0.015] : [cue.x, cue.y, cue.x2, cue.y2] : [];
 
 function toWindow(w) {
   const action = w.decision.toLowerCase();
@@ -87,9 +83,6 @@ function toWindow(w) {
     targets: list(w.target_ids),
     reason: value(w.reason),
     correction: value(w.text),
-    voiceText: value(w.voice_text),
-    textOnlyReason: value(w.no_visual_reason),
-    cueRating: value(w.visual_rating),
     stopWhen: value(w.stop_when),
     preferred: value(w.preferred),
     direction: value(w.direction),
@@ -106,19 +99,8 @@ function toWindow(w) {
       .map(([id]) => id);
     if (!window.modes.length) window.modes = ['text'];
     if (geo.length) {
-      const type =
-        geo.length === 3
-          ? 'point'
-          : w.geometry_type === '框'
-            ? 'box'
-            : w.geometry_type === '箭头' || window.modes.includes('arrow')
-              ? 'arrow'
-              : 'box';
+      const type = geo.length === 3 ? 'point' : window.modes.includes('arrow') ? 'arrow' : 'box';
       window.cue = cueFrom(geo, type, w.style);
-      const until = w.style?.display_s?.[1] ?? w.display_end_s;
-      if (between(until, w.frame_pts_s, w.end_s) && until > w.frame_pts_s) window.displayEnd = until;
-      if (type === 'arrow' && ['locate', 'movement'].includes(w.arrow_role))
-        window.cue.role = w.arrow_role;
       requireThat(
         validCue(window.cue) &&
           Number.isFinite(w.frame_pts_s) &&
@@ -128,49 +110,19 @@ function toWindow(w) {
       );
       if (!window.modes.includes(window.cue.type)) window.modes.push(window.cue.type);
     }
-    if (w.visual_track != null)
-      requireThat(Array.isArray(w.visual_track) && w.visual_track.length <= 5000, '视觉关键帧格式无效');
     if (w.visual_track?.length) {
-      requireThat(
-        w.visual_track.every(
-          (key) => Array.isArray(key?.geometry) && [0, 3, 4].includes(key.geometry.length)
-        ),
-        '关键帧坐标格式错误'
-      );
       window.cueTrack = w.visual_track.map((row) => ({
         time: row.time_s,
         cue: row.geometry.length
-          ? cueFrom(
-              row.geometry,
-              row.geometry.length === 3 ? 'point' : row.type === 'arrow' ? 'arrow' : 'box',
-              row.style || w.style
-            )
+          ? cueFrom(row.geometry, row.geometry.length === 3 ? 'point' : row.type === 'arrow' ? 'arrow' : 'box', row.style || w.style)
           : null,
       }));
-      w.visual_track.forEach((row, i) => {
-        if (
-          row.type === 'arrow' &&
-          ['locate', 'movement'].includes(row.arrow_role) &&
-          window.cueTrack[i].cue
-        )
-          window.cueTrack[i].cue.role = row.arrow_role;
-      });
       const first = window.cueTrack.find((row) => row.cue);
-      for (const key of window.cueTrack) {
-        if (key.cue && !window.modes.includes(key.cue.type)) window.modes.push(key.cue.type);
-      }
       window.cue = first?.cue;
       window.frame = first?.time ?? null;
-      if (!first) delete window.displayEnd;
     }
     if (w.visual_reviewed === true) window.visualReviewed = true;
     if (w.acceptable_region?.length) window.area = w.acceptable_region;
-    if (
-      w.ovo_prompt_draft ||
-      !window.targets.length ||
-      (!window.cue && window.modes.some((m) => ['point', 'arrow', 'box'].includes(m)))
-    )
-      window.promptDraft = true;
   }
   return window;
 }
@@ -321,7 +273,8 @@ function convert(video, raw, author, start = 0, end = video.duration) {
   }
   doc.events = order(doc.events);
   doc.dialogues = raw.dialogue.map((row) => toSpeech(row, start, end, row.speaker));
-  doc.windows = raw.guidance.filter((w) => !w.ovo_gap).map(toWindow);
+  doc.windows = raw.guidance.filter((w) => !w.ovo_gap).map(toWindow)
+    .concat((raw.visuals || []).map((w) => ({ ...toWindow(w), visualOnly: true })));
   return readDoc(doc, video);
 }
 function uniqueRows(rows, key) {
@@ -406,10 +359,6 @@ export function predictionDoc(target, reply, payload) {
   for (const row of [...astra.events, ...astra.guidance])
     requireThat(row.frame_pts_s == null || frames.has(row.frame_pts_s), '候选引用了未提供的画面');
   for (const row of astra.guidance) {
-    if (row.decision !== 'GUIDE') {
-      row.modalities ??= [];
-      row.geometry ??= [];
-    }
     requireThat(
       Array.isArray(row.modalities) && row.modalities.every((mode) => predictionModes.has(mode)),
       'Astra 预标的视觉模态仅允许点和矩形框'
@@ -418,30 +367,24 @@ export function predictionDoc(target, reply, payload) {
     const matchesShape = (geometry) =>
       Array.isArray(geometry) &&
       (geometry.length === 0 ||
-        (row.decision === 'GUIDE' &&
-          types.length === 1 &&
+        (row.decision === 'GUIDE' && types.length === 1 &&
           geometry.length === (types[0] === modalities.point ? 3 : 4)));
     requireThat(matchesShape(row.geometry), 'Astra 预标的定位坐标必须与点或矩形框模态匹配');
     const track = row.visual_track ?? [];
     requireThat(
-      Array.isArray(track) &&
-        (!track.length || (row.decision === 'GUIDE' && types.length === 1)) &&
-        track.every(
-          (key, i) =>
-            frames.has(key.time_s) &&
-            key.time_s >= row.start_s &&
-            key.time_s < row.end_s &&
-            (!i || key.time_s > track[i - 1].time_s) &&
-            key.type == null &&
-            matchesShape(key.geometry)
+      Array.isArray(track) && (!track.length || (row.decision === 'GUIDE' && types.length === 1)) &&
+        track.every((key, i) =>
+          frames.has(key.time_s) &&
+          key.time_s >= row.start_s && key.time_s < row.end_s &&
+          (!i || key.time_s > track[i - 1].time_s) &&
+          key.type == null && matchesShape(key.geometry)
         ),
       'Astra 预标的关键帧必须按时间排序、引用已提供的画面并匹配视觉模态'
     );
     if (track.length) {
       const first = track.find((key) => key.geometry.length);
       requireThat(
-        first &&
-          first.time_s === row.frame_pts_s &&
+        first && first.time_s === row.frame_pts_s &&
           JSON.stringify(first.geometry) === JSON.stringify(row.geometry),
         'Astra 预标的首个可见关键帧与定位帧不一致'
       );
@@ -480,12 +423,14 @@ export async function importCase(files, video, id) {
     '案例编号、时长或视频校验值不匹配'
   );
   const raw = { meta, plan: JSON.parse(await read('plan.json')) };
-  for (const k of schemaRows)
+  const tables = files.has(base + 'visuals.jsonl') ? [...schemaRows, 'visuals'] : schemaRows;
+  for (const k of tables)
     raw[k] = (await read(k + '.jsonl'))
       .split(/\r?\n/)
       .filter((l) => l.trim())
       .map((l) => JSON.parse(l));
   validate(raw, 0, video.duration);
+  if (raw.visuals) uniqueRows([...raw.guidance, ...raw.visuals], 'id');
   const doc = convert(video, raw, 'Astra 审核稿');
   if (files.has(base + 'audit.json')) doc.astra.audit = JSON.parse(await read('audit.json'));
   return doc;
@@ -498,17 +443,15 @@ function visual(w, video) {
   if (geo) requireThat(t >= w.start && t < w.end, '定位帧必须在指导窗口内');
   return {
     geometry: geo,
-    ...(w.cueTrack
-      ? {
-          visual_track: w.cueTrack.map(({ time, cue }) => ({
-            time_s: time,
-            geometry: geometryOf(cue),
-            ...(cue?.type === 'arrow' ? { type: 'arrow', arrow_role: cue.role } : {}),
-            ...(cue ? { style: { color: cue.color, stroke_width: cue.width } } : {}),
-          })),
-          visual_reviewed: !!w.visualReviewed,
-        }
-      : {}),
+    ...(w.cueTrack ? {
+      visual_track: w.cueTrack.map(({ time, cue }) => ({
+        time_s: time,
+        geometry: geometryOf(cue),
+        ...(cue?.type === 'arrow' ? { type: 'arrow' } : {}),
+        ...(cue ? { style: { color: cue.color, stroke_width: cue.width } } : {}),
+      })),
+      visual_reviewed: !!w.visualReviewed,
+    } : {}),
     frame_pts_s: t,
     frame_size: geo ? [video.width, video.height] : null,
     acceptable_region: w.area || (cue?.type === 'box' ? geo : null),
@@ -727,8 +670,9 @@ export function toAstra(doc, id, report) {
       gap: true,
     })),
   ].sort((x, y) => x.start - y.start);
-  const winNames = names(windows, (x) => x.id, 'W');
-  const guidance = windows.map((w) => ({
+  const manualWindows = (doc.windows || []).filter((w) => w.visualOnly);
+  const winNames = names([...windows, ...manualWindows], (x) => x.id, 'W');
+  const guidanceRow = (w) => ({
     id: winNames.get(w),
     decision: w.action.toUpperCase(),
     start_s: w.start,
@@ -738,12 +682,6 @@ export function toAstra(doc, id, report) {
     start_evidence: w.startEvidence || [],
     end_evidence: w.endEvidence || [],
     text: w.correction || null,
-    voice_text: w.modes?.includes('voice') ? w.voiceText || w.correction || null : null,
-    no_visual_reason: w.cue ? null : w.textOnlyReason || null,
-    visual_rating: w.cueRating || null,
-    geometry_type: w.cue ? modalities[w.cue.type] : null,
-    arrow_role: w.cue?.role || null,
-    ovo_prompt_draft: !!w.promptDraft,
     acceptable_actions: w.acceptable?.length ? w.acceptable : w.correction ? [w.correction] : [],
     modalities: (w.modes || []).map((m) => modalities[m]),
     preferred: w.preferred || modalities[w.modes?.[0]] || null,
@@ -752,7 +690,9 @@ export function toAstra(doc, id, report) {
     stop_when: w.stopWhen || '',
     truncated: !!w.truncated,
     ovo_gap: !!w.gap,
-  }));
+  });
+  const guidance = windows.map(guidanceRow);
+  const visuals = manualWindows.map(guidanceRow);
   const checkpoints = new Set([
     0,
     ...(a.details?.revisions || []).map((x) => x.time_s),
@@ -835,7 +775,7 @@ export function toAstra(doc, id, report) {
     history: a.history || [],
     previous: a.audit ?? null,
   };
-  return { meta, plan, dialogue, events, states, changes, deviations: devs, guidance, audit };
+  return { meta, plan, dialogue, events, states, changes, deviations: devs, guidance, visuals, audit };
 }
 async function captureEvidence(data, src) {
   const files = [],
@@ -843,17 +783,8 @@ async function captureEvidence(data, src) {
     marks = [];
   for (const row of data.events)
     if (row.frame_pts_s != null) marks.push([row.frame_pts_s, (path) => (row.source = path)]);
-  for (const w of data.guidance) {
+  for (const w of [...data.guidance, ...data.visuals])
     if (w.geometry) marks.push([w.frame_pts_s, (path) => (w.style.image = path)]);
-    for (const key of w.visual_track || [])
-      if (key.geometry.length)
-        marks.push([
-          key.time_s,
-          (path) => {
-            (key.style ??= {}).image = path;
-          },
-        ]);
-  }
   if (!marks.length || !src) return files;
   const v = document.createElement('video'),
     c = document.createElement('canvas');
@@ -904,6 +835,7 @@ export async function exportCase(doc, id, report, src) {
   for (const k of ['meta', 'plan', 'audit'])
     entries.push([k + '.json', JSON.stringify(data[k], null, 2) + '\n']);
   for (const k of [...schemaRows, 'changes']) entries.push([k + '.jsonl', joinLines(data[k])]);
+  if (data.visuals.length) entries.push(['visuals.jsonl', joinLines(data.visuals)]);
   const overview = data.audit.coverage
     .map((x) => [x.name, x.status, x.file, x.reason].join(' · '))
     .join('\n\n');

@@ -1,4 +1,3 @@
-import { guideRows, cueVisible, modeLabel, promptLabel } from './guidance.mjs';
 import { round, time, order, validCue } from './core.mjs';
 import { $, icon, click, bind, esc, notify } from './ui.mjs';
 import { visualAt, visualFrames } from './visual-track.mjs';
@@ -13,21 +12,14 @@ const pctX = (x, element) => {
   const rect = element.getBoundingClientRect();
   return clamp((x - rect.left) / rect.width, 0, 1);
 };
-function ready(video, event, signal) {
-  signal?.throwIfAborted();
+function ready(video, event) {
   return new Promise((ok, bad) => {
     const timeout = setTimeout(fail, 15000);
     function cleanup() {
       clearTimeout(timeout);
-      signal?.removeEventListener('abort', cancel);
       video.removeEventListener(event, done);
       video.removeEventListener('error', fail);
     }
-    function cancel() {
-      cleanup();
-      bad(signal.reason);
-    }
-    signal?.addEventListener('abort', cancel, { once: true });
     function fail() {
       cleanup();
       bad(Error('视频解码失败，请使用浏览器支持的 MP4 或 WebM'));
@@ -41,60 +33,44 @@ function ready(video, event, signal) {
   });
 }
 
-export async function inspect(src, signal) {
+export async function inspect(src) {
   const reader = document.createElement('video');
   reader.muted = true;
   reader.preload = 'auto';
   reader.playsInline = true;
-  const loaded = ready(reader, 'loadeddata', signal);
+  const loaded = ready(reader, 'loadeddata');
   reader.src = src;
-  try {
-    await loaded;
-  } catch (e) {
-    reader.removeAttribute('src');
-    reader.load();
-    throw e;
-  }
+  await loaded;
   if (!reader.videoWidth || !Number.isFinite(reader.duration) || reader.duration < 0.01)
     throw Error('视频无有效时长');
   return reader;
 }
 
-async function frameAt(reader, t, signal) {
+async function frameAt(reader, t) {
   if (Math.abs(t - reader.currentTime) < 0.0001 && reader.readyState >= 2) return;
-  const loaded = ready(reader, 'seeked', signal);
+  const loaded = ready(reader, 'seeked');
   reader.currentTime = t;
   await loaded;
 }
 
-export async function sample(src, start, end, onStep, limit = 60, signal) {
-  signal?.throwIfAborted();
-  const reader = await inspect(src, signal);
-  try {
-    const canvas = document.createElement('canvas'),
-      ctx = canvas.getContext('2d');
-    const scale = Math.min(
-      1,
-      (limit > 60 ? 768 : 512) / Math.max(reader.videoWidth, reader.videoHeight)
-    );
-    canvas.width = Math.round(reader.videoWidth * scale);
-    canvas.height = Math.round(reader.videoHeight * scale);
-    const count = Math.min(limit, Math.ceil((end - start) * 2)),
-      frames = [];
-    for (let i = 0; i < count; i++) {
-      const t = round(start + ((end - start) * i) / count);
-      signal?.throwIfAborted();
-      await frameAt(reader, t, signal);
-      signal?.throwIfAborted();
-      ctx.drawImage(reader, 0, 0, canvas.width, canvas.height);
-      frames.push({ time: t, url: canvas.toDataURL('image/jpeg', 0.8) });
-      onStep(i + 1, count);
-    }
-    return frames;
-  } finally {
-    reader.removeAttribute('src');
-    reader.load();
+export async function sample(src, start, end, onStep, limit = 60) {
+  const reader = await inspect(src);
+  const canvas = document.createElement('canvas'),
+    ctx = canvas.getContext('2d');
+  const scale = Math.min(1, (limit > 60 ? 768 : 512) / Math.max(reader.videoWidth, reader.videoHeight));
+  canvas.width = Math.round(reader.videoWidth * scale);
+  canvas.height = Math.round(reader.videoHeight * scale);
+  const count = Math.min(limit, Math.ceil((end - start) * 2)),
+    frames = [];
+  for (let i = 0; i < count; i++) {
+    const t = round(start + ((end - start) * i) / count);
+    await frameAt(reader, t);
+    ctx.drawImage(reader, 0, 0, canvas.width, canvas.height);
+    frames.push({ time: t, url: canvas.toDataURL('image/jpeg', 0.8) });
+    onStep(i + 1, count);
   }
+  reader.removeAttribute('src');
+  return frames;
 }
 
 async function filmstrip(src) {
@@ -155,42 +131,7 @@ export function player(S, callbacks) {
     origin = null,
     drag = null,
     raf = 0,
-    textOnly = false,
-    guidePreview = null,
-    speaking = null;
-  function stopGuide() {
-    guidePreview = null;
-    if (speaking && window.speechSynthesis) {
-      speaking = null;
-      window.speechSynthesis.cancel();
-    }
-  }
-  function speak(text) {
-    if (!text?.trim()) return notify('请填写语音台词或指导语');
-    const synth = window.speechSynthesis;
-    const voice = synth?.getVoices().find((v) => v.localService && /^zh([_-]|$)/i.test(v.lang));
-    if (!voice) return notify('当前浏览器没有可用的本地中文语音，台词仍可保存');
-    const msg = new SpeechSynthesisUtterance(text);
-    msg.lang = voice.lang;
-    msg.voice = voice;
-    msg.onerror = (e) => {
-      if (speaking === msg && e.error !== 'canceled') notify('请检查系统中文语音');
-    };
-    msg.onend = () => {
-      if (speaking === msg) speaking = null;
-    };
-    if (speaking) synth.cancel();
-    speaking = msg;
-    synth.speak(msg);
-  }
-  window.speechSynthesis?.getVoices();
-  function previewGuide(w) {
-    stopGuide();
-    seek(w.start);
-    guidePreview = w;
-    if (w.modes.includes('voice')) speak(w.voiceText?.trim() || w.correction);
-    play();
-  }
+    textOnly = false;
   const duration = () => S.doc?.video.duration || 1;
   const now = () => Math.min(round(v.currentTime), duration());
   function resize() {
@@ -204,46 +145,35 @@ export function player(S, callbacks) {
     if (!S.doc || origin) return;
     const t = now(),
       draft = S.edit;
-    const editingGuide = draft?.kind === 'guide';
-    const editingVisual = draft?.kind === 'visual';
-    $('cueTools').hidden =
-      !!drawing || !(draft?.kind === 'error' || (editingGuide && !draft.cueTrack?.length));
+    $('cueTools').hidden = !!drawing || draft?.kind !== 'error';
     $('toggleCue').disabled = !draft?.cue;
     if (!draft || !draft.cue || drawing) textOnly = false;
     const toggle = textOnly ? '显示图示' : '仅看文字';
     if ($('toggleCue').textContent !== toggle) $('toggleCue').textContent = toggle;
     const active = (e) => e.kind === 'error' && t >= e.end && (t < e.until || t === e.end);
-    const within = (w) => w.action === 'guide' && t >= w.start && t < w.end;
+    const window = draft?.kind === 'visual'
+      ? draft
+      : S.doc.windows?.find((w) => !w.visualOnly && w.action === 'guide' && t >= w.start && t < w.end);
     const e =
-      editingGuide || editingVisual
-        ? within(draft)
+      draft?.kind === 'error'
+        ? active(draft)
           ? draft
           : null
-        : draft?.kind === 'error'
-          ? active(draft)
-            ? draft
-            : null
-          : S.doc.windows?.find(within) || S.doc.events.find((x) => !x.skipWindow && active(x));
-    const language = e?.action !== 'guide' || e.modes?.includes('text') || textOnly;
+        : draft?.kind === 'visual' ? draft : S.doc.events.find(active) || window;
     const msg = drawing
       ? drawing === 'box'
         ? '拖动框选可操作区域'
         : drawing === 'arrow'
           ? '在画面上拖动，松开确定箭头方向'
           : '点击画面中的目标部件'
-      : language
-        ? e?.correction
-        : null;
-    const indicator = $('activePrompt');
-    indicator.hidden = !e || !!drawing || !!draft;
-    if (!indicator.hidden) {
-      const label = e.action === 'guide' ? modeLabel(e) : '纠正提示';
-      if (indicator.textContent !== label) indicator.textContent = label;
-      indicator.onclick = () => callbacks.guide(e.id);
-    }
+      : e && (e !== window || (t >= window.start && t < window.end)) ? e.correction : '';
     if ($('hint').textContent !== (msg || '')) $('hint').textContent = msg || '';
     $('hint').hidden = !msg;
-    const cue = e?.action === 'guide' ? visualAt(e, t) : cueVisible(e, t) ? e.cue : null;
+    const manual = draft?.kind === 'error' || draft?.kind === 'visual' ? null :
+      (S.doc.windows || []).filter((w) => w.visualOnly &&
+        (draft?.kind !== 'fine' || w.targets.includes(draft.id)))
+        .map((w) => visualAt(w, t)).find(Boolean);
+    const cue = manual || (e === window ? visualAt(window, t) : e?.cue);
     const key = [textOnly, e?.id, JSON.stringify(cue), svg.clientWidth, svg.clientHeight].join(':');
     if (svg.dataset.key !== key) {
       svg.dataset.key = key;
@@ -253,11 +183,6 @@ export function player(S, callbacks) {
   function tick() {
     if (!S.doc) return;
     const t = now();
-    if (guidePreview && t >= guidePreview.end) {
-      guidePreview = null;
-      v.pause();
-      stopGuide();
-    }
     $('clock').textContent = time(t);
     $('needle').style.left = pct(t, duration());
     if (!v.paused && !drag && +$('zoom').value > 1) reveal();
@@ -283,10 +208,7 @@ export function player(S, callbacks) {
     $('cancelDraw').hidden = !mode;
     svg.classList.toggle('drawing', !!mode);
     svg.dataset.key = '';
-    if (mode) {
-      stopGuide();
-      seek(at);
-    }
+    if (mode) seek(at);
     overlay();
   }
   const point = (e) => ({
@@ -337,7 +259,7 @@ export function player(S, callbacks) {
   click('quickSpeak', () => $('speak').click());
   click('toggleCue', () => {
     textOnly = !textOnly;
-    seek(S.edit.kind === 'guide' ? S.edit.frame : S.edit.end);
+    seek(S.edit.end);
   });
   function play() {
     if (drawing) draw(null);
@@ -361,7 +283,6 @@ export function player(S, callbacks) {
     frame();
   };
   v.onpause = () => {
-    if (guidePreview) stopGuide();
     cancelAnimationFrame(raf);
     buttons();
     tick();
@@ -438,18 +359,12 @@ export function player(S, callbacks) {
   click('plus', () => zoom(+$('zoom').value + 0.5));
   click('fit', () => zoom(1));
   function timeline() {
-    const guides = guideRows(S.doc).map((w) => ({
-      ...w,
-      kind: 'guide',
-      label: modeLabel(w) + ' · ' + promptLabel(w),
-    }));
-    const rows = [...S.doc.events, ...guides];
+    const rows = S.doc.events;
     const lanes = [
       ['coarse', 'group', '粗标'],
       ['fine', 'action', '细标'],
       ['error', 'flag', '报错'],
       ['qa', 'qa', '问答'],
-      ['guide', 'locate', '提示'],
       ['visual', 'locate', '视觉'],
     ];
     if (rows.some((e) => e.kind === 'issue')) lanes.push(['issue', 'mark', '疑问']);
@@ -459,32 +374,19 @@ export function player(S, callbacks) {
     $('bars').innerHTML = lanes
       .map(([kind]) => {
         if (kind === 'visual') {
-          const marks = (S.doc.windows || [])
-            .filter((w) => w.action === 'guide')
-            .flatMap((w) => {
-              const frames = visualFrames(S.edit?.kind === 'visual' && S.edit.id === w.id ? S.edit : w);
-              return frames.map(({ time: at, cue }) => {
-                const label =
-                  (cue?.type === 'point'
-                    ? '点'
-                    : cue?.type === 'arrow'
-                      ? '箭头'
-                      : cue
-                        ? '矩形框'
-                        : '不可见') +
-                  ' · ' +
-                  time(at) +
-                  ' · ' +
-                  (w.visualReviewed ? '已复核' : '待复核');
-                return `<button class="visualMark ${cue ? '' : 'off'} ${S.edit?.kind === 'visual' && S.edit.id === w.id ? 'sel' : ''}" data-visual="${esc(w.id)}" data-key-time="${at}" style="left:${pct(at, duration())}" title="${label}" aria-label="${label}"></button>`;
-              });
+          const marks = (S.doc.windows || []).flatMap((w) => {
+            const frames = visualFrames(S.edit?.kind === 'visual' && S.edit.id === w.id ? S.edit : w);
+            if (!frames.length && w.visualOnly)
+              return [`<button class="visualMark off" data-visual="${esc(w.id)}" data-key-time="${w.start}" style="left:${pct(w.start, duration())}" title="待标注" aria-label="待标注"></button>`];
+            return frames.map(({ time: at, cue }) => {
+              const label = (cue?.type === 'point' ? '点' : cue?.type === 'arrow' ? '箭头' : cue ? '矩形框' : '不可见') +
+                ' · ' + time(at) + ' · ' + (w.visualReviewed ? '已复核' : '待复核');
+              return `<button class="visualMark ${cue ? '' : 'off'} ${S.edit?.kind === 'visual' && S.edit.id === w.id ? 'sel' : ''}" data-visual="${esc(w.id)}" data-key-time="${at}" style="left:${pct(at, duration())}" title="${label}" aria-label="${label}"></button>`;
             });
-          const errors = rows
-            .filter((e) => e.kind === 'error' && e.cue && !e.skipWindow)
-            .map(
-              (e) =>
-                `<button class="visualMark manual" data-block="${esc(e.id)}" style="left:${pct(e.end, duration())}" title="${esc(e.label)} · ${time(e.end)}" aria-label="${esc(e.label)}"></button>`
-            );
+          });
+          const errors = rows.filter((e) => e.kind === 'error' && e.cue).map((e) =>
+            `<button class="visualMark manual" data-block="${esc(e.id)}" style="left:${pct(e.end, duration())}" title="${esc(e.label)} · ${time(e.end)}" aria-label="${esc(e.label)}"></button>`
+          );
           return `<div class="lane">${marks.concat(errors).join('')}</div>`;
         }
         const ends = [];
@@ -497,16 +399,13 @@ export function player(S, callbacks) {
         return `<div class="lane">${bars
           .map(({ e, level }) => {
             const width = (e.end - e.start) / duration();
-            return `<button ${kind === 'guide' ? 'data-guide-block' : 'data-block'}="${esc(e.id)}" class="block ${kind} ${S.edit?.id === e.id ? 'sel' : ''} ${width < 0.03 ? 'short' : ''}" style="left:${pct(e.start, duration())};width:${100 * width}%;height:${100 / ends.length}%;top:${(100 * level) / ends.length}%" title="${esc(e.label)} · ${e.start}–${e.end} s" aria-label="${esc(e.label)}">${ends.length > 1 || width < 0.055 ? '' : esc(e.label)}</button>`;
+            return `<button data-block="${esc(e.id)}" class="block ${kind} ${S.edit?.id === e.id ? 'sel' : ''} ${width < 0.03 ? 'short' : ''}" style="left:${pct(e.start, duration())};width:${100 * width}%;height:${100 / ends.length}%;top:${(100 * level) / ends.length}%" title="${esc(e.label)} · ${e.start}–${e.end} s" aria-label="${esc(e.label)}">${ends.length > 1 || width < 0.055 ? '' : esc(e.label)}</button>`;
           })
           .join('')}</div>`;
       })
       .join('');
-    bind($('bars'), '[data-guide-block]', (el) => callbacks.guide(el.dataset.guideBlock));
     bind($('bars'), '[data-block]', (el) => callbacks.select(el.dataset.block));
-    bind($('bars'), '[data-visual]', (el) =>
-      callbacks.selectVisual(el.dataset.visual, +el.dataset.keyTime)
-    );
+    bind($('bars'), '[data-visual]', (el) => callbacks.selectVisual(el.dataset.visual, +el.dataset.keyTime));
     ruler();
     range();
     tick();
@@ -546,9 +445,6 @@ export function player(S, callbacks) {
     filmstrip(v.src).catch(() => notify('缩略图加载失败，仍可标注'));
   }
   return {
-    speak,
-    stopGuide,
-    previewGuide,
     buttons,
     open,
     timeline,
