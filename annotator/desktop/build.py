@@ -19,7 +19,7 @@ from annotator.__main__ import HERE, HOLO, MEDIA
 SOURCE = HERE / "desktop"
 STATIC = HERE / "static"
 OUTPUT = HERE.parent / "dist"
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 FILES = (
     "app.mjs",
     "prediction.mjs",
@@ -236,7 +236,7 @@ def compile_all(temp, release):
         "CFBundleExecutable": "OVO",
         "CFBundleIconFile": "OVO",
         "CFBundleShortVersionString": VERSION,
-        "CFBundleVersion": "5",
+        "CFBundleVersion": "6",
         "LSMinimumSystemVersion": "13.0",
         "LSUIElement": True,
         "NSHighResolutionCapable": True,
