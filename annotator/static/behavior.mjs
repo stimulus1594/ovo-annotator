@@ -1,4 +1,5 @@
 import { ruleAt, satisfied, prettyRule, clauses, checkRules } from './requirements.mjs';
+import { visualSeconds } from './visual-track.mjs';
 // Authored logic is separate from the source events and from all model responses.
 // A node requires ALL clauses. One valid alternative satisfies a clause.
 export const phaseNames = {
@@ -96,7 +97,7 @@ export const ranges = (d) =>
       area: e.area,
       reason: e.evidence,
     }))
-    .concat(d.windows || [])
+    .concat((d.windows || []).filter((w) => !w.visualOnly))
     .sort((a, b) => a.start - b.start);
 export const enabled = (entry, t, history) =>
   t >= (entry.from || 0) && (!entry.needsDialogue || history);
@@ -199,6 +200,22 @@ export function flowProblems(d) {
     if (!range(a.start) || !range(a.end) || a.start >= a.end || !a.text?.trim())
       problem(null, '检查补充对话');
   for (const r of d.windows || []) {
+    if (r.visualOnly) {
+      const step = nodes.find((n) => n.id === r.targets?.[0]);
+      if (r.action !== 'guide' || r.targets?.length !== 1 || !step ||
+          !range(r.start) || !range(r.end) || r.start >= r.end || r.end - r.start > 5000 ||
+          r.start < step.start || r.end > step.end)
+        problem(step?.id, '视觉标注的时段必须在关联细标内');
+      else {
+        const times = new Set(visualSeconds(r.start, r.end));
+        const track = r.cueTrack ?? [];
+        if (!Array.isArray(track) || track.some((key) => !times.has(key?.time) ||
+            (key.cue && !['point', 'box'].includes(key.cue.type))) ||
+            (r.visualReviewed && new Set(track.map((key) => key.time)).size !== times.size))
+          problem(step.id, '核对逐秒视觉标注及复核状态');
+      }
+      continue;
+    }
     if (
       !range(r.start) ||
       !range(r.end) ||

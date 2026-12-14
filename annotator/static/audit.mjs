@@ -831,7 +831,7 @@ export function audit(ctx, first = 'overview') {
           const idx = wins.findIndex((w) => w.id === item.id);
           if (idx >= 0) wins.splice(idx, 1);
           for (const w of wins) {
-            if (remove) continue;
+            if (remove || w.visualOnly) continue;
             if (w.end === item.start && row.start !== item.start) {
               w.end = row.start;
               w.endEvidence = [];

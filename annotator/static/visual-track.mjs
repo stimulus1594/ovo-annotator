@@ -1,5 +1,13 @@
 const frameTolerance = 0.017;
 
+export function visualSeconds(start, end) {
+  return Array.from({ length: Math.ceil((Math.round(end * 1000) - Math.round(start * 1000)) / 1000) },
+    (_, i) => Math.round((start + i) * 1000) / 1000);
+}
+
+export const isVisualWindow = (w) =>
+  w.action === 'guide' && (w.visualOnly || w.cue || w.cueTrack?.length);
+
 export const visualFrames = (w) =>
   w.cueTrack ?? (w.cue ? [{ time: w.frame ?? w.start, cue: w.cue }] : []);
 
@@ -9,7 +17,8 @@ export function visualAt(w, t) {
   const i = frames.findIndex((row) => row.time >= t);
   const next = frames[i], prev = frames[i < 0 ? frames.length - 1 : i - 1];
   if (next?.time === t) return next.cue;
-  if (prev?.cue && next?.cue && prev.cue.type === next.cue.type) {
+  if (prev?.cue && next?.cue && prev.cue.type === next.cue.type &&
+      (!w.visualOnly || Math.round((next.time - prev.time) * 1000) <= 1000)) {
     const ratio = (t - prev.time) / (next.time - prev.time);
     const cue = { ...prev.cue };
     for (const key of ['x', 'y', 'x2', 'y2', 'radius'])

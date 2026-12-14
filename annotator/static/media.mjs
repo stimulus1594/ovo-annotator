@@ -153,7 +153,7 @@ export function player(S, callbacks) {
     const active = (e) => e.kind === 'error' && t >= e.end && (t < e.until || t === e.end);
     const window = draft?.kind === 'visual'
       ? draft
-      : S.doc.windows?.find((w) => w.action === 'guide' && t >= w.start && t < w.end);
+      : S.doc.windows?.find((w) => !w.visualOnly && w.action === 'guide' && t >= w.start && t < w.end);
     const e =
       draft?.kind === 'error'
         ? active(draft)
@@ -169,7 +169,11 @@ export function player(S, callbacks) {
       : e && (e !== window || (t >= window.start && t < window.end)) ? e.correction : '';
     if ($('hint').textContent !== (msg || '')) $('hint').textContent = msg || '';
     $('hint').hidden = !msg;
-    const cue = e === window ? visualAt(window, t) : e?.cue;
+    const manual = draft?.kind === 'error' || draft?.kind === 'visual' ? null :
+      (S.doc.windows || []).filter((w) => w.visualOnly &&
+        (draft?.kind !== 'fine' || w.targets.includes(draft.id)))
+        .map((w) => visualAt(w, t)).find(Boolean);
+    const cue = manual || (e === window ? visualAt(window, t) : e?.cue);
     const key = [textOnly, e?.id, JSON.stringify(cue), svg.clientWidth, svg.clientHeight].join(':');
     if (svg.dataset.key !== key) {
       svg.dataset.key = key;
@@ -372,6 +376,8 @@ export function player(S, callbacks) {
         if (kind === 'visual') {
           const marks = (S.doc.windows || []).flatMap((w) => {
             const frames = visualFrames(S.edit?.kind === 'visual' && S.edit.id === w.id ? S.edit : w);
+            if (!frames.length && w.visualOnly)
+              return [`<button class="visualMark off" data-visual="${esc(w.id)}" data-key-time="${w.start}" style="left:${pct(w.start, duration())}" title="待标注" aria-label="待标注"></button>`];
             return frames.map(({ time: at, cue }) => {
               const label = (cue?.type === 'point' ? '点' : cue?.type === 'arrow' ? '箭头' : cue ? '矩形框' : '不可见') +
                 ' · ' + time(at) + ' · ' + (w.visualReviewed ? '已复核' : '待复核');

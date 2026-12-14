@@ -1,8 +1,8 @@
 import { leaves, baseRule } from './requirements.mjs';
 import { categories, kinds, order, time, uid, round, validCue, issues, between } from './core.mjs';
-import { $, icon, click, bind, esc, opts, notify } from './ui.mjs';
+import { $, icon, click, bind, esc, opts, notify, modal } from './ui.mjs';
 import { flowProblems, eventsAt } from './behavior.mjs';
-import { visualFrames } from './visual-track.mjs';
+import { isVisualWindow, visualFrames, visualSeconds } from './visual-track.mjs';
 
 const side = $('side');
 const kindLabels = {
@@ -29,7 +29,8 @@ export function sidebar(S, media, commit, onDraftChange) {
     scroll = 0,
     before = '',
     active = '',
-    keyTime = 0;
+    keyTime = 0,
+    visualParent = '';
   const events = () => S.doc.events;
   const dirty = () => !!S.edit && before !== JSON.stringify(S.edit);
   function leave(force = false) {
@@ -190,13 +191,37 @@ export function sidebar(S, media, commit, onDraftChange) {
     start(structuredClone(e));
     media.seek(e.kind === 'error' ? e.end : e.start);
   }
-  function selectVisual(id, at) {
+  function selectVisual(id, at, parent) {
     if (S.edit?.kind === 'visual' && S.edit.id === id) return focusKey(at);
     const w = S.doc.windows?.find((row) => row.id === id && row.action === 'guide');
     if (!w || !leave()) return;
-    keyTime = at;
+    visualParent = parent || w.targets?.find((id) => events().some((e) => e.id === id && e.kind === 'fine')) || '';
+    keyTime = at ?? visualFrames(w)[0]?.time ?? w.start;
     start(structuredClone({ ...w, kind: 'visual', cueTrack: visualFrames(w) }));
-    media.seek(at);
+    media.seek(keyTime);
+  }
+  function addVisual(step) {
+    if (dirty() || !events().some((e) => e.id === step.id)) return notify('请先保存当前细标');
+    const [a, b] = S.range;
+    const useRange = a >= step.start && b <= step.end && a < b;
+    modal('新建视觉标注', `<div class="row">
+      <label class="flex">开始（秒）<input id="visualStart" type="number" step=".001" min="${step.start}" max="${step.end}" value="${useRange ? a : step.start}"></label>
+      <label class="flex">结束（秒）<input id="visualEnd" type="number" step=".001" min="${step.start}" max="${step.end}" value="${useRange ? b : step.end}"></label></div>
+      <button class="primary" id="createVisual">开始标注</button>`);
+    click('createVisual', () => {
+      const startAt = round($('visualStart').valueAsNumber);
+      const endAt = round($('visualEnd').valueAsNumber);
+      if (!between(startAt, step.start, step.end) || !between(endAt, step.start, step.end) ||
+          startAt >= endAt || endAt - startAt > 5000)
+        return notify('请选择细标范围内的有效时段（最长 5000 秒）');
+      $('dialog').close();
+      visualParent = step.id;
+      keyTime = startAt;
+      start({ kind: 'visual', visualOnly: true, action: 'guide', id: uid(), targets: [step.id],
+        start: startAt, end: endAt, modes: [], cueTrack: [], visualReviewed: false });
+      before = '';
+      media.seek(keyTime);
+    });
   }
   function focusKey(at) {
     const w = S.edit;
@@ -212,6 +237,11 @@ export function sidebar(S, media, commit, onDraftChange) {
     if (!remove) w.cueTrack.push({ time: keyTime, cue });
     w.cueTrack.sort((a, b) => a.time - b.time);
     w.visualReviewed = false;
+    if (w.visualOnly && !remove) {
+      const done = new Set(w.cueTrack.map((row) => row.time));
+      const next = visualSeconds(w.start, w.end).find((at) => at > keyTime && !done.has(at));
+      if (next != null) return (focusKey(next), media.timeline());
+    }
     visualEditor();
     media.timeline();
   }
@@ -219,8 +249,11 @@ export function sidebar(S, media, commit, onDraftChange) {
     if (media.isDrawing()) return notify('请先完成画面标记或退出绘制');
     const { kind, ...w } = structuredClone(S.edit);
     const first = w.cueTrack.find((row) => row.cue);
-    if (reviewed && !first) return notify('没有可复核的视觉提示');
-    if (!first) w.cueTrack = [];
+    if (w.visualOnly && reviewed &&
+        visualSeconds(w.start, w.end).some((at) => !w.cueTrack.some((key) => key.time === at)))
+      return notify('请标完每一秒，或将该秒标记为不可见');
+    if (!w.visualOnly && reviewed && !first) return notify('没有可复核的视觉提示');
+    if (!w.visualOnly && !first) w.cueTrack = [];
     w.cue = first?.cue;
     w.frame = first?.time ?? null;
     w.visualReviewed = reviewed;
@@ -230,7 +263,7 @@ export function sidebar(S, media, commit, onDraftChange) {
     if (!w.modes.length) w.modes = ['text'];
     if (w.preferred && /^(点|箭头|框|矩形框)$/.test(w.preferred))
       w.preferred = { point: '点', box: '框', arrow: '箭头' }[first?.cue.type] || '文字';
-    const next = S.doc.windows.map((row) => row.id === w.id ? w : row);
+    const next = order([...(S.doc.windows || []).filter((row) => row.id !== w.id), w]);
     const problem = flowProblems({ ...S.doc, windows: next })[0];
     if (problem) return notify(problem.msg);
     leave(true);
@@ -238,21 +271,31 @@ export function sidebar(S, media, commit, onDraftChange) {
       doc.windows = next;
       if (doc.astra?.reviews) delete doc.astra.reviews['guidance:' + w.id];
     });
-    if (first) selectVisual(w.id, keyTime);
+    if (first || w.visualOnly) selectVisual(w.id, keyTime, visualParent);
   }
   function visualEditor() {
     const w = S.edit;
     const row = w.cueTrack.find((r) => r.time === keyTime);
-    const label = (cue) => ({ point: '点', box: '矩形框', arrow: '箭头' }[cue?.type] || '不可见');
+    const label = (key) => !key ? '待标注' :
+      ({ point: '点', box: '矩形框', arrow: '箭头' }[key.cue?.type] || '不可见');
+    const keys = new Map(w.cueTrack.map((key) => [key.time, key]));
+    const times = w.visualOnly ? visualSeconds(w.start, w.end) : [...keys.keys()];
+    const targets = (w.targets || []).flatMap((id) => events().filter((e) => e.id === id && e.kind === 'fine'));
+    const saved = S.doc.windows?.some((row) => row.id === w.id);
     side.innerHTML = `<div class="head"><button class="mini" id="back" aria-label="返回列表">${icon('back')}</button><h2>编辑标注</h2><span class="meta">${w.visualReviewed ? '已复核' : '待复核'}</span></div>
-      <div class="editor"><h3>视觉提示</h3><p>${esc(w.correction || '')}</p>
-      <div class="row"><label class="flex">关键帧（秒）<input id="keyTime" type="number" step=".001" min="${w.start}" max="${w.end}" value="${keyTime}"></label><button id="usePlayhead" class="mini" title="使用播放位置" aria-label="使用播放位置">${icon('locate')}</button></div>
+      <div class="editor"><h3>视觉提示</h3>
+      ${targets.length ? `<div class="visualLinks">${targets.map((step) => `<button data-visual-parent="${esc(step.id)}">${esc(step.label)}</button>`).join('')}</div>` : ''}
+      ${w.correction ? `<p>${esc(w.correction)}</p>` : ''}
+      ${w.visualOnly ? `<p class="meta">${time(w.start)} 至 ${time(w.end)} · ${keys.size}/${times.length} 秒已标 · 当前 ${time(keyTime)}</p>` : `<div class="row"><label class="flex">关键帧（秒）<input id="keyTime" type="number" step=".001" min="${w.start}" max="${w.end}" value="${keyTime}"></label><button id="usePlayhead" class="mini" title="使用播放位置" aria-label="使用播放位置">${icon('locate')}</button></div>`}
       <div class="minirow"><button id="drawVisualPoint">${icon('dot', 15)}标点</button><button id="drawVisualBox">${icon('locate', 15)}画框</button><button id="hideVisualKey">不可见</button>${row ? `<button id="removeVisualKey" class="mini" title="删除关键帧" aria-label="删除关键帧">${icon('trash', 15)}</button>` : ''}</div>
-      <div class="visualKeys">${w.cueTrack.map((key) => `<button data-key="${key.time}" aria-pressed="${key.time === keyTime}"><span>${time(key.time)}</span><span>${label(key.cue)}</span></button>`).join('')}</div></div>
-      <div class="foot"><button id="saveVisual">保存草稿</button><button class="primary" id="reviewVisual">${icon('check')}确认复核</button></div>`;
-    click('back', () => { if (leave()) list(); });
-    $('keyTime').onchange = (ev) => focusKey(round(ev.target.valueAsNumber));
-    click('usePlayhead', () => focusKey(media.now()));
+      <div class="visualKeys">${times.map((at) => `<button data-key="${at}" aria-pressed="${at === keyTime}"><span>${time(at)}</span><span>${label(keys.get(at))}</span></button>`).join('')}</div></div>
+      <div class="foot">${w.visualOnly && saved ? `<button id="deleteVisual" class="mini" title="删除视觉标注" aria-label="删除视觉标注">${icon('trash')}</button>` : ''}<button id="saveVisual">保存草稿</button><button class="primary" id="reviewVisual">${icon('check')}确认复核</button></div>`;
+    click('back', () => { if (visualParent) select(visualParent); else if (leave()) list(); });
+    bind(side, '[data-visual-parent]', (el) => select(el.dataset.visualParent));
+    if ($('keyTime')) {
+      $('keyTime').onchange = (ev) => focusKey(round(ev.target.valueAsNumber));
+      click('usePlayhead', () => focusKey(media.now()));
+    }
     bind(side, '[data-key]', (el) => focusKey(+el.dataset.key));
     click('drawVisualPoint', () => media.draw('point', keyTime));
     click('drawVisualBox', () => media.draw('box', keyTime));
@@ -260,6 +303,13 @@ export function sidebar(S, media, commit, onDraftChange) {
     if (row) click('removeVisualKey', () => { media.draw(null); changeKey(null, true); });
     click('saveVisual', () => saveVisual(false));
     click('reviewVisual', () => saveVisual(true));
+    if ($('deleteVisual')) click('deleteVisual', () => {
+      if (!confirm('删除这条视觉标注？可以用撤销恢复。')) return;
+      leave(true);
+      commit((doc) => (doc.windows = doc.windows.filter((row) => row.id !== w.id)));
+      if (visualParent) select(visualParent);
+    });
+    if (w.visualOnly) side.querySelector('[data-key][aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
   }
   function add(kind) {
     if (!leave()) return;
@@ -307,6 +357,7 @@ export function sidebar(S, media, commit, onDraftChange) {
     const error = k === 'error',
       qa = k === 'qa',
       fine = k === 'fine';
+    const visuals = fine ? (S.doc.windows || []).filter((w) => isVisualWindow(w) && w.targets?.includes(e.id)) : [];
     const parents = order(
       events().filter((v) => v.id !== e.id && v.kind === (fine ? 'coarse' : 'fine'))
     );
@@ -324,6 +375,8 @@ export function sidebar(S, media, commit, onDraftChange) {
         <div class="row">${stamp('start', '开始（秒）') + stamp('end', '结束（秒）')}</div>
         <label>${kindLabels[k]}<input id="label" maxlength="160" placeholder="${placeholders[k]}" value="${esc(e.label)}"></label>
         ${fine || k === 'coarse' ? `<label>完成标准<input id="criterion" maxlength="300" placeholder="什么结果出现才算完成？" value="${esc(e.criterion)}"></label>` : ''}
+        ${fine ? `<section class="visualLinks"><div class="row"><h3 class="flex">视觉标注</h3><button id="newVisual">${icon('plus', 15)}新建视觉标注</button></div>
+          ${visuals.map((w) => `<button class="visualLink" data-linked-visual="${esc(w.id)}"><span>${time(w.start)}–${time(w.end)}</span><small>${w.visualReviewed ? '已复核' : '待复核'}</small></button>`).join('')}</section>` : ''}
         ${
           fine && !e.parts?.length
             ? `<label>动作结束时的结果<select id="result">${opts(
@@ -398,6 +451,10 @@ export function sidebar(S, media, commit, onDraftChange) {
         ${e.sourceIds?.length ? `<p class="footnote">原始事件 #${esc(e.sourceIds.join('、#'))} · 原片偏移 +${S.doc.video.offset} s</p>` : ''}
       </div>
       <div class="foot">${old ? `<button id="remove" class="mini" title="删除标注" aria-label="删除标注">${icon('trash')}</button>` : ''}<button id="save">保存草稿</button><button class="primary" id="confirm">${icon('check')}确认标注</button></div>`;
+    if (fine) {
+      click('newVisual', () => addVisual(e));
+      bind(side, '[data-linked-visual]', (el) => selectVisual(el.dataset.linkedVisual, undefined, e.id));
+    }
     for (const key of [
       'label',
       'criterion',
