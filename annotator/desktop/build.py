@@ -19,9 +19,12 @@ from annotator.__main__ import HERE, HOLO, MEDIA
 SOURCE = HERE / "desktop"
 STATIC = HERE / "static"
 OUTPUT = HERE.parent / "dist"
-VERSION = "1.1"
+VERSION = "1.2.1"
 FILES = (
     "app.mjs",
+    "prediction.mjs",
+    "guide-editor.mjs",
+    "guidance.mjs",
     "case-files.mjs",
     "progress.mjs",
     "requirements.mjs",
@@ -78,7 +81,11 @@ def portable_html():
     imports = {}
     for name in FILES:
         if name.endswith(".mjs"):
-            code = (STATIC / name).read_text(encoding="utf-8").replace("from './", "from 'ovo/")
+            code = (
+                (STATIC / name)
+                .read_text(encoding="utf-8")
+                .replace("from './", "from 'ovo/")
+            )
             imports["ovo/" + name] = "data:text/javascript;base64," + b64(code.encode())
     payload = {
         "config": {
@@ -150,11 +157,15 @@ def stage(temp):
         raw = file.read_bytes()
         digest = hashlib.sha256(raw).hexdigest()
         if name in ("gpu", "gopro"):
-            expected = json.loads((web / f"trial-{name}.json").read_text(encoding="utf-8"))[
-                "mediaSHA256"
-            ]
+            expected = json.loads(
+                (web / f"trial-{name}.json").read_text(encoding="utf-8")
+            )["mediaSHA256"]
         else:
-            expected = digest if digest in (web / "cases.mjs").read_text(encoding="utf-8") else ""
+            expected = (
+                digest
+                if digest in (web / "cases.mjs").read_text(encoding="utf-8")
+                else ""
+            )
         if digest != expected:
             raise ValueError(f"Sample mismatch: {name}")
         (web / f"{name}.mp4").write_bytes(raw)
@@ -225,7 +236,7 @@ def compile_all(temp, release):
         "CFBundleExecutable": "OVO",
         "CFBundleIconFile": "OVO",
         "CFBundleShortVersionString": VERSION,
-        "CFBundleVersion": "2",
+        "CFBundleVersion": "5",
         "LSMinimumSystemVersion": "13.0",
         "LSUIElement": True,
         "NSHighResolutionCapable": True,
@@ -295,7 +306,8 @@ def main():
         for name in ("online.py", "online-guide.md"):
             shutil.copyfile(SOURCE / name, adapter / name)
         (release / "使用说明.txt").write_text(
-            (SOURCE / "instructions.txt").read_text(encoding="utf-8"), encoding="utf-8-sig"
+            (SOURCE / "instructions.txt").read_text(encoding="utf-8"),
+            encoding="utf-8-sig",
         )
         compile_all(temp, release)
         archive(release, f"OVO-{VERSION}-Windows-Mac-Linux.zip")

@@ -138,8 +138,28 @@ func (s *server) predict(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.busy.Store(false)
-	ctx, cancel := context.WithTimeout(r.Context(), 450*time.Second)
+	run := func(ctx context.Context, p *progress) (object, error) {
+		return runPrediction(ctx, in, mode, prompt, p)
+	}
+	if r.Header.Get("Accept") == "application/x-ndjson" {
+		streamPrediction(w, r, run)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), idlePrediction)
 	defer cancel()
+	reply, err := run(ctx, nil)
+	if err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			err = errors.New(timeoutMessage)
+		}
+		sendJSON(w, 502, object{"error": err.Error()})
+		return
+	}
+	sendJSON(w, 200, reply)
+}
+
+func runPrediction(ctx context.Context, in input, mode, prompt string, p *progress) (object, error) {
+	var err error
 	started := time.Now()
 	spec := profile{settings.Rules, settings.Schema}
 	if in.Profile != "" {
@@ -147,32 +167,32 @@ func (s *server) predict(w http.ResponseWriter, r *http.Request) {
 	}
 	var raw string
 	if mode == "Responses API" {
+		p.update("api", 0)
 		raw, err = responses(ctx, prompt, in.Frames, spec, in.Audio)
 	} else {
-		raw, err = codex(ctx, prompt, in.Frames, spec, in.Audio)
+		p.update("connect", 0)
+		raw, err = codex(ctx, prompt, in.Frames, spec, in.Audio, p)
 	}
 	if err != nil {
-		sendJSON(w, 502, object{"error": err.Error()})
-		return
+		return nil, err
 	}
+	p.update("check", 0)
 	reply := object{"goal": in.Goal, "start": in.Start, "end": in.End, "provider": mode, "model": settings.Model, "frameCount": len(in.Frames), "seconds": math.Round(time.Since(started).Seconds()*100) / 100}
 	if in.Profile != "" {
 		var data object
 		if json.Unmarshal([]byte(raw), &data) != nil || data["dialogue"] == nil {
-			sendJSON(w, 502, object{"error": errFormat.Error()})
-			return
+			return nil, errFormat
 		}
 		reply["astra"] = data
 		reply["profile"] = in.Profile
 	} else {
 		rows, err := normalize(raw, in.Start, in.End)
 		if err != nil {
-			sendJSON(w, 502, object{"error": err.Error()})
-			return
+			return nil, err
 		}
 		reply["events"] = rows
 	}
-	sendJSON(w, 200, reply)
+	return reply, nil
 }
 
 var errModel = errors.New("未获得指定模型的完整结果，请检查网络、额度和账号权限")
@@ -222,7 +242,7 @@ func responses(ctx context.Context, prompt string, frames []frame, spec profile,
 }
 
 // One isolated prediction, matching the ephemeral, tool-free schema in inference.py.
-func codex(ctx context.Context, prompt string, frames []frame, spec profile, audio string) (string, error) {
+func codex(ctx context.Context, prompt string, frames []frame, spec profile, audio string, report *progress) (string, error) {
 	folder, err := os.MkdirTemp("", "ovo-model-")
 	if err != nil {
 		return "", errModel
@@ -257,8 +277,10 @@ func codex(ctx context.Context, prompt string, frames []frame, spec profile, aud
 		}
 		Method string
 		Params struct {
-			Item struct{ Type, Text string }
-			Turn struct{ Status string }
+			Delta     any
+			WillRetry bool
+			Item      struct{ Type, Text string }
+			Turn      struct{ Status string }
 		}
 	}
 	var p packet
@@ -298,6 +320,7 @@ func codex(ctx context.Context, prompt string, frames []frame, spec profile, aud
 	if audio != "" {
 		inputs = append(inputs, object{"type": "audio", "url": audio})
 	}
+	report.update("submit", 0)
 	if !request(3, "turn/start", object{"threadId": p.Result.Thread.ID, "input": inputs, "effort": "medium", "environments": []any{}, "outputSchema": spec.Schema}) {
 		return "", errModel
 	}
@@ -308,12 +331,26 @@ func codex(ctx context.Context, prompt string, frames []frame, spec profile, aud
 			return "", errModel
 		}
 		switch p.Method {
+		case "turn/started":
+			report.update("running", 0)
+		case "item/agentMessage/delta":
+			if delta, ok := p.Params.Delta.(string); ok {
+				report.update("writing", utf8.RuneCountInString(delta))
+			}
+		case "error":
+			if !p.Params.WillRetry {
+				return "", errModel
+			}
+			report.update("retrying", 0)
 		case "model/rerouted":
 			return "", errModel
 		case "item/started", "item/completed":
 			switch p.Params.Item.Type {
-			case "userMessage", "reasoning":
+			case "userMessage":
+			case "reasoning":
+				report.update("running", 0)
 			case "agentMessage":
+				report.update("writing", 0)
 				if p.Method == "item/completed" {
 					prediction = p.Params.Item.Text
 				}
