@@ -69,6 +69,7 @@ export function modal(title, body, wide = false) {
   const d = $('dialog');
   if (d.contains($('toast'))) document.body.append($('toast'));
   d.className = wide ? 'wide' : '';
+  d.oncancel = null;
   d.innerHTML = `<div class="modalTitle"><h2>${esc(title)}</h2><button id="dismiss" aria-label="关闭" class="mini">${icon('close')}</button></div><div class="modalBody">${body}</div>`;
   click('dismiss', () => d.close());
   if (!d.open) d.showModal();
