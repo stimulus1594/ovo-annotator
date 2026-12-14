@@ -41,6 +41,7 @@ function names(rows, key, prefix, len = 3) {
   return result;
 }
 const schemaRows = ['dialogue', 'events', 'states', 'deviations', 'guidance'];
+const predictionModes = new Set(['voice', 'text', 'point', 'box'].map((id) => modalities[id]));
 const joinLines = (arr) => arr.map((rec) => JSON.stringify(rec) + '\n').join('');
 function toSpeech(row, start, end, role) {
   requireThat(
@@ -64,6 +65,14 @@ function toSpeech(row, start, end, role) {
     source: value(row.source),
   };
 }
+const cueFrom = ([x, y, x2, y2], type, style) => ({
+  ...(type === 'point' ? { type, x, y, radius: x2 } : { type, x, y, x2, y2 }),
+  ...(/^#[0-9a-f]{6}$/i.test(style?.color) ? { color: style.color } : {}),
+  ...(between(style?.stroke_width, 1, 20) ? { width: style.stroke_width } : {}),
+});
+const geometryOf = (cue) =>
+  cue ? cue.type === 'point' ? [cue.x, cue.y, cue.radius || 0.015] : [cue.x, cue.y, cue.x2, cue.y2] : [];
+
 function toWindow(w) {
   const action = w.decision.toLowerCase();
   const window = {
@@ -90,13 +99,8 @@ function toWindow(w) {
       .map(([id]) => id);
     if (!window.modes.length) window.modes = ['text'];
     if (geo.length) {
-      const [x, y, x2, y2] = geo;
-      window.cue =
-        geo.length === 3
-          ? { type: 'point', x, y, radius: x2 }
-          : { type: window.modes.includes('arrow') ? 'arrow' : 'box', x, y, x2, y2 };
-      if (/^#[0-9a-f]{6}$/i.test(w.style?.color)) window.cue.color = w.style.color;
-      if (between(w.style?.stroke_width, 1, 20)) window.cue.width = w.style.stroke_width;
+      const type = geo.length === 3 ? 'point' : window.modes.includes('arrow') ? 'arrow' : 'box';
+      window.cue = cueFrom(geo, type, w.style);
       requireThat(
         validCue(window.cue) &&
           Number.isFinite(w.frame_pts_s) &&
@@ -106,6 +110,18 @@ function toWindow(w) {
       );
       if (!window.modes.includes(window.cue.type)) window.modes.push(window.cue.type);
     }
+    if (w.visual_track?.length) {
+      window.cueTrack = w.visual_track.map((row) => ({
+        time: row.time_s,
+        cue: row.geometry.length
+          ? cueFrom(row.geometry, row.geometry.length === 3 ? 'point' : row.type === 'arrow' ? 'arrow' : 'box', row.style || w.style)
+          : null,
+      }));
+      const first = window.cueTrack.find((row) => row.cue);
+      window.cue = first?.cue;
+      window.frame = first?.time ?? null;
+    }
+    if (w.visual_reviewed === true) window.visualReviewed = true;
     if (w.acceptable_region?.length) window.area = w.acceptable_region;
   }
   return window;
@@ -341,6 +357,38 @@ export function predictionDoc(target, reply, payload) {
   const frames = new Set(payload.frames.map((f) => f.time));
   for (const row of [...astra.events, ...astra.guidance])
     requireThat(row.frame_pts_s == null || frames.has(row.frame_pts_s), '候选引用了未提供的画面');
+  for (const row of astra.guidance) {
+    requireThat(
+      Array.isArray(row.modalities) && row.modalities.every((mode) => predictionModes.has(mode)),
+      'Astra 预标的视觉模态仅允许点和矩形框'
+    );
+    const types = row.modalities.filter((mode) => mode === modalities.point || mode === modalities.box);
+    const matchesShape = (geometry) =>
+      Array.isArray(geometry) &&
+      (geometry.length === 0 ||
+        (row.decision === 'GUIDE' && types.length === 1 &&
+          geometry.length === (types[0] === modalities.point ? 3 : 4)));
+    requireThat(matchesShape(row.geometry), 'Astra 预标的定位坐标必须与点或矩形框模态匹配');
+    const track = row.visual_track ?? [];
+    requireThat(
+      Array.isArray(track) && (!track.length || (row.decision === 'GUIDE' && types.length === 1)) &&
+        track.every((key, i) =>
+          frames.has(key.time_s) &&
+          key.time_s >= row.start_s && key.time_s < row.end_s &&
+          (!i || key.time_s > track[i - 1].time_s) &&
+          key.type == null && matchesShape(key.geometry)
+        ),
+      'Astra 预标的关键帧必须按时间排序、引用已提供的画面并匹配视觉模态'
+    );
+    if (track.length) {
+      const first = track.find((key) => key.geometry.length);
+      requireThat(
+        first && first.time_s === row.frame_pts_s &&
+          JSON.stringify(first.geometry) === JSON.stringify(row.geometry),
+        'Astra 预标的首个可见关键帧与定位帧不一致'
+      );
+    }
+  }
   const raw = {
     ...astra,
     meta: astra,
@@ -387,15 +435,20 @@ export async function importCase(files, video, id) {
 
 function visual(w, video) {
   const cue = w.cue,
-    geo = cue
-      ? cue.type === 'point'
-        ? [cue.x, cue.y, cue.radius || 0.015]
-        : [cue.x, cue.y, cue.x2, cue.y2]
-      : null;
+    geo = cue ? geometryOf(cue) : null;
   const t = geo ? (w.frame ?? w.start) : null;
   if (geo) requireThat(t >= w.start && t < w.end, '定位帧必须在指导窗口内');
   return {
     geometry: geo,
+    ...(w.cueTrack ? {
+      visual_track: w.cueTrack.map(({ time, cue }) => ({
+        time_s: time,
+        geometry: geometryOf(cue),
+        ...(cue?.type === 'arrow' ? { type: 'arrow' } : {}),
+        ...(cue ? { style: { color: cue.color, stroke_width: cue.width } } : {}),
+      })),
+      visual_reviewed: !!w.visualReviewed,
+    } : {}),
     frame_pts_s: t,
     frame_size: geo ? [video.width, video.height] : null,
     acceptable_region: w.area || (cue?.type === 'box' ? geo : null),

@@ -46,6 +46,11 @@ class TestAstraInference(unittest.TestCase):
         self.assertNotIn("answer", str(data))
         self.assertNotIn("D:\\", data["instructions"])
         self.assertIn("独立标注理想指导", data["instructions"])
+        self.assertIn("动作方向用文字或语音", data["instructions"])
+        schema = data["text"]["format"]["schema"]
+        modes = schema["properties"]["guidance"]["items"]["properties"]["modalities"]
+        self.assertEqual(modes["items"]["enum"], ["语音", "文字", "点", "框"])
+        self.assertIn("visual_track", schema["properties"]["guidance"]["items"]["required"])
         content = data["input"][0]["content"]
         self.assertEqual(
             [c["type"] for c in content], ["input_text", "input_image", "input_audio"]

@@ -29,6 +29,7 @@ FILES = (
     "dataset.mjs",
     "astra-format.mjs",
     "astra-panel.mjs",
+    "visual-track.mjs",
     "behavior.mjs",
     "diagram.mjs",
     "live-tree.mjs",

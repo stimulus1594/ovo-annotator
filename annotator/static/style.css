@@ -568,6 +568,41 @@ kbd {
 .block.short {
   padding: 0;
 }
+.visualMark {
+  position: absolute;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  transform: translate(-50%, -50%);
+}
+.visualMark::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  background: #087869;
+  border: 1px solid #087869;
+  border-radius: 2px;
+  transform: rotate(45deg);
+}
+.visualMark.off::after { background: white; }
+.visualMark.manual::after { background: #ce4039; border-color: #ce4039; }
+.visualMark.sel, .visualMark:hover { background: #d8f5e8; z-index: 2; }
+.visualKeys {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+}
+.visualKeys button {
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.visualKeys button[aria-pressed='true'] {
+  background: #d8f5e8;
+  border-color: #087869;
+}
 .block:hover,
 .block.sel {
   outline: 1.5px solid var(--color);
@@ -1543,7 +1578,8 @@ dialog.lab {
   color: #617084;
   white-space: nowrap;
 }
-.status-done {
+.status-done,
+.status-reviewed {
   color: #087869;
   background: #d8f5e8;
 }

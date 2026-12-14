@@ -14,6 +14,7 @@ import { flowProblems, stateAt, dependencyGraph, planFor } from './static/behavi
 import { progress, coverage, gaps } from './static/progress.mjs';
 import { importCase, exportCase, toAstra, predictionDoc } from './static/astra-format.mjs';
 import { job } from './static/online.mjs';
+import { visualAt } from './static/visual-track.mjs';
 
 const video = {
   title: 'C001',
@@ -179,6 +180,65 @@ test('reference evidence, translations, speech overlaps, cue and report round tr
   await assert.rejects(importCase(files, { ...video, sha256: 'other' }, 'C001'), /不匹配/);
   const raw = toAstra(d, 'C001', progress(d));
   assert.equal(raw.states.find((x) => x.time_s === 3).valid_F[0], 'F01');
+});
+test('new Astra guidance accepts points, boxes and language but rejects other shapes', () => {
+  const d = fixture();
+  const raw = toAstra(d, 'C001', progress(d));
+  const payload = { profile: 'astra', start: 0, end: 10, frames: [{ time: 2 }] };
+  const guide = (modalities, geometry, visual_track = []) =>
+    predictionDoc(
+      d,
+      {
+        ...payload,
+        model: 'gpt-6.3-astra',
+        astra: {
+          ...raw.meta,
+          dialogue: [],
+          events: [],
+          deviations: [],
+          steps: raw.plan.reference_plan,
+          guidance: [{
+            id: 'W001', start_s: 0, end_s: 10, decision: 'GUIDE', target_ids: ['F01'],
+            reason: '核对读数', text: '检查显示的数字', frame_pts_s: geometry.length ? 2 : null,
+            modalities, geometry, visual_track,
+          }],
+        },
+      },
+      payload
+    ).windows[0];
+  assert.deepEqual(guide(['点'], [0.2, 0.3, 0.016]).cue, {
+    type: 'point', x: 0.2, y: 0.3, radius: 0.016,
+  });
+  assert.deepEqual(guide(['框', '语音'], [0.1, 0.2, 0.5, 0.6]).cue, {
+    type: 'box', x: 0.1, y: 0.2, x2: 0.5, y2: 0.6,
+  });
+  assert.deepEqual(guide(['文字'], []).modes, ['text']);
+  const track = [{ time_s: 2, geometry: [0.2, 0.3, 0.016] }];
+  assert.equal(guide(['点'], track[0].geometry, track).cueTrack[0].time, 2);
+  assert.throws(
+    () => guide(['点'], track[0].geometry, [...track, { time_s: 3, geometry: [] }]),
+    /引用已提供的画面/
+  );
+  assert.throws(() => guide(['点'], [0.5, 0.3, 0.016], track), /首个可见关键帧/);
+  assert.throws(() => guide(['箭头'], [0.1, 0.2, 0.5, 0.6]), /视觉模态仅允许/);
+  assert.throws(() => guide(['点'], [0.1, 0.2, 0.5, 0.6]), /定位坐标必须/);
+  assert.throws(() => guide(['文字'], [0.1, 0.2, 0.5, 0.6]), /定位坐标必须/);
+});
+test('visual keyframes and review survive an Astra review package round trip', async () => {
+  const d = fixture();
+  const cue = (x) => ({ type: 'point', x, y: 0.4, radius: 0.016 });
+  d.windows = [{
+    id: 'W001', action: 'guide', start: 0, end: 10, targets: ['F01'],
+    modes: ['point'], correction: '检查读数', cue: cue(0.2), frame: 2, visualReviewed: true,
+    cueTrack: [{ time: 2, cue: cue(0.2) }, { time: 4, cue: cue(0.6) }, { time: 6, cue: null }],
+  }];
+  const files = await zipEntries(makeZip(await exportCase(d, 'C001', progress(d))));
+  const w = (await importCase(files, video, 'C001')).windows[0];
+  assert.deepEqual(w.cueTrack, d.windows[0].cueTrack);
+  assert.equal(w.visualReviewed, true);
+  assert.ok(Math.abs(visualAt(w, 3).x - 0.4) < 1e-8);
+  assert.equal(visualAt(w, 5), null);
+  assert.equal(visualAt(w, 9), null);
 });
 test('failed, invalidated, recovered and non-applicable cases are distinguished', () => {
   const d = fixture();

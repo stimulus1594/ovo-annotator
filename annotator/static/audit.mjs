@@ -812,6 +812,17 @@ export function audit(ctx, first = 'overview') {
                   .map(Number)
               : undefined,
           });
+          if (item.cueTrack?.length) {
+            need(
+              row.frame === item.frame &&
+                Object.keys({ ...shape, ...item.cue }).every((k) => (shape?.[k] ?? (k === 'color' ? '#e5483f' : k === 'width' ? 5 : undefined)) ===
+                  (item.cue?.[k] ?? (k === 'color' ? '#e5483f' : k === 'width' ? 5 : undefined))),
+              '请在时间轴的视觉轨编辑图示和关键帧'
+            );
+            need(item.cueTrack.every((key) => key.time >= start && key.time < end), '视觉关键帧将越界');
+            row.cueTrack = item.cueTrack;
+            row.visualReviewed = item.visualReviewed;
+          }
           need(row.correction, '请填写可直接说给用户的指导语');
         }
         if (existing) {
@@ -833,6 +844,8 @@ export function audit(ctx, first = 'overview') {
             }
             if (w.cue && w.frame != null)
               need(w.frame >= w.start && w.frame < w.end, '相邻窗口的定位帧将越界');
+            if (w.cueTrack)
+              need(w.cueTrack.every((key) => key.time >= w.start && key.time < w.end), '相邻窗口的视觉关键帧将越界');
           }
         }
         if (!remove) {
