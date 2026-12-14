@@ -1,0 +1,270 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  makeZip,
+  zipEntries,
+  catalog,
+  mapping,
+  textOf,
+  waveInfo,
+  audioClip,
+} from './static/case-files.mjs';
+import { blank, readDoc } from './static/core.mjs';
+import { flowProblems, stateAt, dependencyGraph, planFor } from './static/behavior.mjs';
+import { progress, coverage, gaps } from './static/progress.mjs';
+import { importCase, exportCase, toAstra, predictionDoc } from './static/astra-format.mjs';
+import { job } from './static/online.mjs';
+
+const video = {
+  title: 'C001',
+  id: 'astra-case',
+  sha256: '1234',
+  width: 3840,
+  height: 2160,
+  offset: 0,
+  astra: true,
+  duration: 10,
+  tracks: {},
+};
+const node = (id, a, b) => ({
+  id,
+  start: a,
+  end: b,
+  kind: id === 'S01' ? 'coarse' : 'fine',
+  parent: id === 'S01' ? '' : 'S01',
+  label: '检查',
+  criterion: '读数出现',
+  evidence: '显示数字',
+  reviewed: true,
+  result: 'done',
+});
+function fixture() {
+  return {
+    ...blank(video, '测试'),
+    goal: '核对',
+    events: [node('S01', 0, 9), node('F01', 1, 3)],
+    windows: [{ id: 'W001', action: 'wait', reason: '观察', start: 0, end: 10 }],
+    dialogues: [
+      { id: 'U001', role: '用户', text: '请看看', start: 0, end: 1 },
+      { id: 'A001', role: '豆包', text: '好', start: 0.8, end: 1.1 },
+    ],
+    astra: {
+      knownAt: 0,
+      initial: '检查',
+      syncNote: '操作声',
+      outcome: '未解决',
+      comparison: '未确认',
+      review: true,
+      guideReview: true,
+      voiceReview: true,
+      details: {
+        events: [
+          {
+            event_id: 'V001',
+            kind: '观察',
+            start_s: 2,
+            end_s: 3,
+            frame_pts_s: 2,
+            step_ids: ['F01'],
+            utterance_ids: [],
+            observation: '测试画面',
+          },
+        ],
+      },
+    },
+  };
+}
+test('flat / nested files, alternate video names, authoritative mapping and incomplete media', async () => {
+  const files = await zipEntries(
+    makeZip([
+      ['已完成/任务/演示样例.mp4', 'test'],
+      ['已完成/任务/人声.wav', '16'],
+      ['已完成/任务/豆包声.wav', '24'],
+      ['已完成/缺文件/完整实例.mp4', 'x'],
+      [
+        '行为树标注_v1/仅审核_映射.json',
+        JSON.stringify({
+          C016: ['已完成/任务/演示样例.mp4', '已完成/任务/人声.wav', '已完成/任务/豆包声.wav'],
+        }),
+      ],
+    ])
+  );
+  const rows = await catalog(files);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].errors.length, 2);
+  assert.equal(rows[1].id, 'C016');
+  assert.equal(mapping(rows).C016[0], '已完成/任务/演示样例.mp4');
+  assert.equal(await textOf(rows[1].video), 'test');
+  assert.throws(() => makeZip([['../abc', 'x']]));
+  const broken = new Uint8Array(await makeZip([['data', 'abc']]).arrayBuffer());
+  broken[34] ^= 1;
+  const map = await zipEntries(new Blob([broken]));
+  await assert.rejects(map.get('data').read(), /校验/);
+});
+test('red, yellow, green and reopened draft follow the content, including an unresolved outcome', () => {
+  const d = fixture();
+  assert.equal(progress(blank(video, 'A')).key, 'empty');
+  assert.equal(progress(d).key, 'done');
+  assert.equal(coverage(d).length, 8);
+  assert.equal(coverage(d)[5].status, '不适用');
+  d.windows[0].end = 4;
+  assert.equal(progress(d).key, 'partial');
+  assert.deepEqual(gaps(d), [[4, 10]]);
+  assert(progress(d).missing.some((x) => x.label === '漏标 6 秒'));
+  const raw = toAstra(d, 'C001', progress(d));
+  assert.equal(raw.guidance[1].decision, 'UNKNOWN');
+  assert.equal(raw.guidance[1].ovo_gap, true);
+  d.windows[0].end = 10;
+  d.astra.reviews = { 'states:1': { status: '需修订' } };
+  assert.equal(progress(d).key, 'partial');
+});
+test('nested AND/OR and timed changes are reversible by seeking and checked for cycles at every revision', () => {
+  const d = fixture();
+  d.events.push(node('F02', 3, 4), node('F03', 4, 5), node('F04', 5, 6));
+  const target = d.events.at(-1);
+  target.versions = [
+    { time_s: 1, reason: '新增规则', requires: { any: ['F03', { all: ['F01', 'F02'] }] } },
+  ];
+  assert.deepEqual(flowProblems(d), []);
+  assert.equal(dependencyGraph(d, 0).edges.length, 0);
+  assert.deepEqual(
+    dependencyGraph(d, 1)
+      .nodes.filter((n) => n.operator)
+      .map((n) => n.operator),
+    ['AND', 'OR']
+  );
+  assert(stateAt(d, 1).blocked.includes('F04'));
+  assert(!stateAt(d, 4).blocked.includes('F04'));
+  assert.deepEqual(planFor(d, 2, true).steps.at(-1).gates, [
+    ['F03', 'F01'],
+    ['F03', 'F02'],
+  ]);
+  assert(!stateAt(d, 0.5).blocked.includes('F04'));
+  d.events[1].versions = [
+    { time_s: 2, reason: '环', requires: { all: ['F04'] } },
+    { time_s: 3, reason: '移除', requires: { all: [] } },
+  ];
+  assert(flowProblems(d).some((x) => x.msg.includes('循环')));
+});
+test('reference evidence, translations, speech overlaps, cue and report round trip', async () => {
+  const d = fixture();
+  d.windows = [
+    {
+      id: 'win',
+      action: 'guide',
+      start: 0,
+      end: 10,
+      reason: '定位',
+      cue: { type: 'arrow', x: 0.2, y: 0.1, x2: 0.5, y2: 0.6 },
+      modes: ['arrow', 'voice'],
+      targets: ['F01'],
+      correction: '往下',
+      frame: 2,
+      preferred: '箭头',
+    },
+  ];
+  const zip = makeZip(await exportCase(d, 'C001', progress(d)));
+  const files = await zipEntries(zip);
+  const doc = await importCase(files, video, 'C001');
+  assert.equal(doc.windows[0].cue.type, 'arrow');
+  assert.equal(doc.events.length, 2);
+  assert.equal(doc.events[0].reviewed, false);
+  assert.equal(doc.dialogues[1].role, '豆包');
+  assert.deepEqual(JSON.parse((await textOf(files.get('dialogue.jsonl'))).split('\n')[0]).overlap_ids, [
+    'A001',
+  ]);
+  assert((await textOf(files.get('events.jsonl'))).includes('LA001'));
+  assert.equal(doc.astra.audit.coverage.length, 8);
+  await assert.rejects(importCase(files, video, 'C002'), /不匹配/);
+  await assert.rejects(importCase(files, { ...video, sha256: 'other' }, 'C001'), /不匹配/);
+  const raw = toAstra(d, 'C001', progress(d));
+  assert.equal(raw.states.find((x) => x.time_s === 3).valid_F[0], 'F01');
+});
+test('failed, invalidated, recovered and non-applicable cases are distinguished', () => {
+  const d = fixture();
+  d.events[1].changes = [
+    { time: 4, state: 'invalid', reason: '复位' },
+    { time: 7, state: 'done', reason: '重新核对' },
+  ];
+  assert.equal(progress(d).key, 'partial');
+  assert.equal(coverage(d)[5].status, '待补');
+  assert.deepEqual(stateAt(d, 5).invalid, ['F01']);
+  assert.equal(stateAt(d, 8).invalid.length, 0);
+  const ev = { ...d.astra.details.events[0], event_id: 'V002', start_s: 6, end_s: 8, frame_pts_s: 7 };
+  d.astra.details.events.push(ev);
+  d.outside = [
+    {
+      id: 'D01',
+      kind: 'retry',
+      time: 4,
+      target: 'F01',
+      reason: '复位',
+      astraDeviation: {
+        completed_at_s: 3,
+        invalidated_at_s: 4,
+        recovered_at_s: 7,
+        recovery_evidence: ['V002'],
+        plan_change: '重试',
+      },
+    },
+  ];
+  assert.equal(coverage(d)[5].status, '已具备');
+  assert.equal(progress(d).key, 'done');
+  d.events[1].changes = [{ time: 2, state: 'failed', reason: '第一次失败' }];
+  assert.deepEqual(stateAt(d, 2).failed, ['F01']);
+});
+test('prevent answers in the reference and hide dialogue and filenames in replay', () => {
+  const d = fixture();
+  assert.throws(() => job(d, 'given', false, 1));
+  d.astra.safe = true;
+  const j = job(d, 'given', false, 1);
+  assert.deepEqual(j.dialogue, []);
+  assert(!JSON.stringify(j).includes('C001'));
+  assert.throws(
+    () =>
+      predictionDoc(
+        d,
+        {
+          profile: 'astra',
+          model: 'gpt-6.3-astra',
+          start: 0,
+          end: 10,
+          astra: { dialogue: [{ speaker: '豆包', utterance_id: 'A001' }] },
+        },
+        { profile: 'astra', start: 0, end: 10, frames: [] }
+      ),
+    /语音/
+  );
+  d.astra.knownAt = 1;
+  assert.throws(() => job(d, 'given', false, 1));
+});
+test('PCM 24-bit stereo is cropped to the selected interval and converted to 16k mono WAV', async () => {
+  const x = new Uint8Array(44 + 48000 * 6),
+    v = new DataView(x.buffer);
+  for (const [tag, offset] of [
+    ['RIFF', 0],
+    ['WAVEfmt ', 8],
+    ['data', 36],
+  ])
+    x.set(new TextEncoder().encode(tag), offset);
+  for (const [off, n] of [
+    [4, x.length - 8],
+    [16, 16],
+    [24, 48000],
+    [28, 288000],
+    [40, x.length - 44],
+  ])
+    v.setUint32(off, n, true);
+  for (const [off, n] of [
+    [20, 1],
+    [22, 2],
+    [32, 6],
+    [34, 24],
+  ])
+    v.setUint16(off, n, true);
+  const audio = new Blob([x]);
+  assert.equal((await waveInfo(audio)).duration, 1);
+  const part = await audioClip(audio, 0.1, 0.6, 0.1);
+  const info = await waveInfo(new Blob([Buffer.from(part.split(',')[1], 'base64')]));
+  assert.deepEqual([info.rate, info.bits, info.channels, info.duration], [16000, 16, 1, 0.5]);
+});

@@ -1,0 +1,80 @@
+"""No network or real user data. Check the inference boundary as well as the client."""
+
+import base64
+import io
+import json
+import os
+import unittest
+import wave
+from unittest.mock import patch
+
+from . import inference
+from .test_annotator import payload
+
+
+def silence():
+    out = io.BytesIO()
+    with wave.open(out, "wb") as wav:
+        wav.setframerate(16000)
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.writeframes(bytes(3 * 32000))
+    return "data:audio/wav;base64," + base64.b64encode(out.getvalue()).decode()
+
+
+class TestAstraInference(unittest.TestCase):
+    @patch.dict(os.environ, {"OPENAI_API_KEY": "dummy"})
+    def test_reference_does_not_name_the_dataset_or_send_unsolicited_fields(self):
+        req = dict(
+            payload(), profile="astra", audio=silence(), path="private", labels="answer"
+        )
+        reply = {
+            "model": inference.MODEL,
+            "status": "completed",
+            "output": [
+                {"content": [{"type": "output_text", "text": '{"dialogue":[]}'}]}
+            ],
+        }
+        with patch.object(inference.urllib.request, "urlopen") as send:
+            send.return_value.__enter__.return_value.read.return_value = json.dumps(
+                reply
+            ).encode()
+            result = inference.predict(req)
+            data = json.loads(send.call_args.args[0].data)
+        self.assertEqual(result["profile"], "astra")
+        self.assertNotIn("private", str(data))
+        self.assertNotIn("answer", str(data))
+        self.assertNotIn("D:\\", data["instructions"])
+        self.assertIn("独立标注理想指导", data["instructions"])
+        content = data["input"][0]["content"]
+        self.assertEqual(
+            [c["type"] for c in content], ["input_text", "input_image", "input_audio"]
+        )
+        self.assertEqual(json.loads(content[0]["text"])["audio_role"], "用户")
+        self.assertEqual(content[-1]["audio_url"], req["audio"])
+
+    def test_teacher_channel_is_audio_only_and_selected_slice_only(self):
+        req = dict(
+            payload(), profile="astra-assistant", audio=silence(), goal="", frames=[]
+        )
+        text, frames = inference.prepare(req)
+        self.assertEqual(json.loads(text)["audio_role"], "豆包")
+        self.assertEqual(frames, [])
+        for change in [
+            {"frames": payload()["frames"]},
+            {"goal": "secret"},
+            {"end": 1},
+            {"audio": ""},
+            {"audio": "https://example.org"},
+        ]:
+            with self.assertRaises(ValueError):
+                inference.prepare(dict(req, **change))
+
+    def test_large_video_envelope_is_opt_in(self):
+        req = dict(payload(), end=579)
+        with self.assertRaises(ValueError):
+            inference.prepare(req)
+        text, _ = inference.prepare(dict(req, profile="astra"))
+        self.assertIsNone(json.loads(text)["audio_role"])
+        with self.assertRaises(ValueError):
+            inference.prepare(dict(req, profile="astra", end=601))
