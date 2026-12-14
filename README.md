@@ -4,6 +4,22 @@
 
 **[下载三平台软件包](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.2.3/OVO-1.2.3-Windows-Mac-Linux.zip)**　·　**[阅读 Astra 数据集标注指南](Astra-Guide.md)**　·　[查看 1.2.3 发布说明](https://github.com/stimulus1594/ovo-annotator/releases/tag/v1.2.3)
 
+## C017 完整标注示范
+
+**[下载完整教学包](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.2.3/OVO-C017-Full.zip)**　·　[单独下载实录 MP4](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.2.3/C017-Tutorial.mp4)　·　[标注检查报告](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.2.3/C017-Check.html)
+
+用「科学计算器单位错误更正」演示从空白稿到交付的全过程。解压完整包后打开 `C017-观看与复核.html`，即可按章节播放 8 分 07 秒的中文实录、查看九个逐秒框。04:31 开始画框，07:01 开始标后复查。
+
+在标注台中打开原数据集 `已完成.zip`，搜索并选中 C017，然后按用途导入。
+
+| 用途 | 下载和操作 |
+| --- | --- |
+| 继续编辑 | [OVO 原稿 JSON](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.2.3/C017-OVO.json)　选择「导入 → 同一视频的标注稿」，恢复原稿状态 |
+| 独立复核 | [Astra 审核包](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.2.3/C017-Astra.zip)　选择「导入 → 导入当前案例的 Astra 审核 ZIP」，系统会另建待审稿 |
+| 汇总与校验 | [单行 JSONL](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.2.3/C017-OVO.jsonl)　·　[独立字幕](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.2.3/C017-Tutorial.srt)　·　[附件 SHA-256](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.2.3/C017-SHA256SUMS.txt) |
+
+本例用于标注方法教学，含画面证据、对话和原声节选，采用自动化操作实录与合成讲解。原片约 41.5 秒的一个音节已标为「听不清」，可在检查报告中回听。正式入库前请独立复听并审核。
+
 ## 1.2.3 更新
 
 - **单击定位，双击编辑**　右侧标注和多模态提示列表中，单击条目会暂停视频并跳到它的起点，保留筛选和滚动位置。双击或按 Enter 编辑。播放时间变化后继续自动跟随。左侧行为树和时间轴仍可单击编辑。
