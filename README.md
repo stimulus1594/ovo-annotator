@@ -1,10 +1,14 @@
-# OVO 视频标注台 1.2.2
+# OVO 视频标注台 1.2.3
 
 在同一个窗口核对案例进度、行为树、视频和标注。支持 Windows、Mac、Linux，手工标注无需 Python、Node.js 或模型账号。
 
-**[下载三平台软件包](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.2.2/OVO-1.2.2-Windows-Mac-Linux.zip)**　·　**[阅读 Astra 数据集标注指南](Astra-Guide.md)**　·　[查看 1.2.2 发布说明](https://github.com/stimulus1594/ovo-annotator/releases/tag/v1.2.2)
+**[下载三平台软件包](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.2.3/OVO-1.2.3-Windows-Mac-Linux.zip)**　·　**[阅读 Astra 数据集标注指南](Astra-Guide.md)**　·　[查看 1.2.3 发布说明](https://github.com/stimulus1594/ovo-annotator/releases/tag/v1.2.3)
 
-## 1.2.2 更新
+## 1.2.3 更新
+
+- **单击定位，双击编辑**　右侧标注和多模态提示列表中，单击条目会暂停视频并跳到它的起点，保留筛选和滚动位置。双击或按 Enter 编辑。播放时间变化后继续自动跟随。左侧行为树和时间轴仍可单击编辑。
+
+## 1.2.2 功能
 
 - **逐秒视觉标注**　保存细标后点“新建逐秒视觉标注”。从选段起点每隔 1 秒独立标点、画框或选“不可见”。画面移动时不沿用旧位置，也不插值。全部完成后确认复核。
 - **多模态提示**　按 M 编辑文字和语音，保存后可以逐秒补图示。细标下的独立位置记录单独导出到 `visuals.jsonl`，保留同一时段的提醒和等待。
@@ -13,7 +17,7 @@
 
 ## 开始标注
 
-1. 解压软件。Windows x64 打开 `Windows/OVO.exe`，Mac 打开 `Mac/OVO.app`，Linux 按架构选择 `Linux/OVO-x86_64` 或 `Linux/OVO-arm64`。也可[下载离线 HTML](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.2.2/OVO-Offline.html)，用新版 Chrome 或 Edge 打开。
+1. 解压软件。Windows x64 打开 `Windows/OVO.exe`，Mac 打开 `Mac/OVO.app`，Linux 按架构选择 `Linux/OVO-x86_64` 或 `Linux/OVO-arm64`。也可[下载离线 HTML](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.2.3/OVO-Offline.html)，用新版 Chrome 或 Edge 打开。
 2. 点击左上角的 **选择目录**，选团队单独分发的“已完成”目录。也可以 **打开 ZIP** 直接读取压缩包。每例需要一个 MP4、`人声.wav` 和 `豆包声.wav`。
 3. 右上角新建署名稿。先观察画面、听人声，独立判断理想指导，再切换到豆包声核对实际回答。I、O 选区间，N 新增，E 报错，M 标多模态提示。
 4. 案例列表中，红色表示未开始，黄色表示部分完成，绿色表示标注齐全且已复核。点缺项标签直接定位。**逐条审核 → 八项核对** 显示证据与文件的对应关系。
@@ -21,11 +25,11 @@
 
 | 资料 | 用途 |
 | --- | --- |
-| [Astra 1.2.2 指南](Astra-Guide.md) | 双轨数据、GPT 预标、八项核对、审核与交付 |
+| [Astra 1.2.3 指南](Astra-Guide.md) | 双轨数据、GPT 预标、八项核对、审核与交付 |
 | [快速入门](Quickstart.txt) | 各平台启动方式与快捷键 |
-| [通用图文手册 PDF](OVO-1.0-Manual.pdf) · [Word](OVO-1.0-Manual.docx) | 1.0 基础功能与样片，新增操作以 1.2.2 指南为准 |
+| [通用图文手册 PDF](OVO-1.0-Manual.pdf) · [Word](OVO-1.0-Manual.docx) | 1.0 基础功能与样片，新增操作以 1.2.3 指南为准 |
 | [在线评测接口](Online-Guide.md) | 外部逐拍轨迹、回放与评分规则 |
-| [完整源码 ZIP](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.2.2/OVO-1.2.2-Source.zip) | 包含源码、测试、四段教学样片和手册 |
+| [完整源码 ZIP](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.2.3/OVO-1.2.3-Source.zip) | 包含源码、测试、四段教学样片和手册 |
 
 ![通用标注界面示例](OVO-Preview.jpg)
 
