@@ -1,0 +1,511 @@
+import { leaves, baseRule } from './requirements.mjs';
+import { categories, kinds, order, time, uid, round, validCue, issues, between } from './core.mjs';
+import { $, icon, click, bind, esc, opts, notify } from './ui.mjs';
+import { flowProblems, eventsAt } from './behavior.mjs';
+
+const side = $('side');
+const kindLabels = {
+  coarse: '阶段目标',
+  fine: '动作与对象',
+  error: '错误动作',
+  qa: '用户问题',
+  issue: '标注疑问',
+};
+const placeholders = {
+  coarse: '例如，打开电池仓',
+  fine: '例如，翻起仓盖',
+  error: '例如，盖板方向拉反',
+  qa: '例如，现在能拉出来吗？',
+  issue: '例如，手遮住卡扣',
+};
+const choices = Object.entries(kinds);
+
+export function sidebar(S, media, commit, onDraftChange) {
+  let filter = 'all',
+    query = '',
+    status = '',
+    tools = false,
+    scroll = 0,
+    before = '',
+    active = '';
+  const events = () => S.doc.events;
+  const dirty = () => !!S.edit && before !== JSON.stringify(S.edit);
+  function leave(force = false) {
+    if (!force && dirty() && !confirm('放弃尚未保存的编辑？')) return false;
+    S.edit = null;
+    media.draw(null);
+    return true;
+  }
+  function timeChange(t, force = false) {
+    if (S.edit || !$('list')) return;
+    const hit = events().filter(
+      (e) => e.start <= t && t < e.end && eventsAt(e).some((part) => part.start <= t && t < part.end)
+    );
+    const selected =
+      hit.find((e) => e.kind === 'error') ||
+      hit.find((e) => e.kind === 'qa') ||
+      hit.find((e) => e.kind === 'fine') ||
+      hit[0];
+    const id = selected?.id || '';
+    if (active === id && !force) return;
+    active = id;
+    const list = $('list');
+    for (const row of list.querySelectorAll('.item')) {
+      const current = row.dataset.id === id;
+      row.classList.toggle('current', current);
+      if (current && S.followTree) {
+        const pane = list.getBoundingClientRect(),
+          pos = row.getBoundingClientRect();
+        if (pos.top < pane.top || pos.bottom > pane.bottom)
+          list.scrollTop += pos.top - pane.top - (pane.height - pos.height) / 2;
+      }
+    }
+  }
+  function list() {
+    S.edit = null;
+    media.draw(null);
+    const count = (k) => events().filter((e) => k === 'all' || k === e.kind).length;
+    const tabs = [['all', '全部'], ...choices.filter(([k]) => k !== 'issue' || count(k))];
+    if (!tabs.some(([k]) => k === filter)) filter = 'all';
+    side.innerHTML = `<div class="head"><h2>标注列表</h2><span class="count">${events().length}</span><div class="flex"></div>
+      <button id="search" class="mini" title="搜索与筛选" aria-label="搜索与筛选">${icon('search')}</button>
+      <button id="filter" class="mini" title="按审核状态筛选" aria-label="按审核状态筛选">${icon('filter')}</button></div>
+      <div id="filtertools" ${tools ? '' : 'hidden'}><input id="query" placeholder="搜索动作或证据" value="${esc(query)}">
+      <select aria-label="审核状态" id="status">${opts(
+        [
+          ['', '全部状态'],
+          ['pending', '待复核'],
+          ['done', '已确认'],
+        ],
+        status
+      )}</select></div>
+      <div class="filters">${tabs.map(([k, label]) => `<button data-tab="${k}" class="${k === filter ? 'selected' : ''}">${label}</button>`).join('')}</div>
+      <div id="list"></div>
+      <div class="foot"><button id="new" class="primary">${icon('plus')}新增标注</button><button id="report" class="danger">${icon('flag', 16)}操作报错</button></div>`;
+    function show() {
+      const rows = order(events()).filter(
+        (e) =>
+          (filter === 'all' || e.kind === filter) &&
+          (!status || e.reviewed === (status === 'done')) &&
+          [e.label, e.evidence, e.correction].join(' ').toLowerCase().includes(query.toLowerCase())
+      );
+      $('list').innerHTML =
+        rows
+          .map(
+            (e) => `<button class="item ${e.kind}" data-id="${esc(e.id)}" title="${esc(e.evidence)}">
+        <span class="chip">${kinds[e.kind]}</span>
+        <span class="flex"><strong>${esc(e.label)}</strong><time>${time(e.start)} – ${time(e.end)}</time></span>
+        <span class="chev ${e.reviewed ? 'verified' : ''}" aria-label="${e.reviewed ? '已确认' : '待复核'}">${icon(e.reviewed ? 'check' : 'chev', 16)}</span></button>`
+          )
+          .join('') ||
+        `<div class="empty">${icon('mark', 26)}<p>${events().length ? '没有匹配的标注' : '按 I 和 O 选好时段，再新增标注'}</p></div>`;
+      bind($('list'), '[data-id]', (b) => select(b.dataset.id));
+      active = null;
+      $('list').scrollTop = scroll;
+      timeChange(media.now());
+    }
+    show();
+    bind(side, '[data-tab]', (el) => {
+      scroll = 0;
+      filter = el.dataset.tab;
+      list();
+    });
+    click('search', () => {
+      tools = !tools;
+      if (!tools) {
+        query = '';
+        status = '';
+      }
+      list();
+      if (tools) $('query').focus();
+    });
+    click('filter', () => {
+      tools = true;
+      list();
+      $('status').focus();
+      $('status').showPicker?.();
+    });
+    $('query').oninput = (e) => {
+      query = e.target.value;
+      scroll = 0;
+      show();
+    };
+    $('status').onchange = (e) => {
+      status = e.target.value;
+      scroll = 0;
+      show();
+    };
+    click('new', () => add(filter === 'all' ? (count('coarse') ? 'fine' : 'coarse') : filter));
+    click('report', () => add('error'));
+    media.timeline();
+  }
+  function setType(e, kind) {
+    e.kind = kind;
+    e.parent = '';
+    for (const key of [
+      'criterion',
+      'gates',
+      'versions',
+      'requirement',
+      'from',
+      'needsDialogue',
+      'optional',
+      'changes',
+      'parts',
+      'result',
+      'skipWindow',
+      'targets',
+      'modes',
+      'promptId',
+      'sourceIds',
+      'recoveryIds',
+    ])
+      delete e[key];
+    for (const k of ['cue', 'category', 'until', 'correction', 'textOnlyReason', 'cueRating'])
+      delete e[k];
+    if (kind === 'error') {
+      e.category = '其他';
+      e.until = Math.min(S.doc.video.duration, round(e.end + 2));
+      e.parent =
+        events().find((x) => x.kind === 'fine' && x.start <= e.start && x.end >= e.start)?.id || '';
+    }
+    if (kind === 'fine')
+      e.parent =
+        events().find((x) => x.kind === 'coarse' && x.start <= e.start && x.end >= e.end)?.id || '';
+  }
+  function start(e) {
+    if ($('list')) scroll = $('list').scrollTop;
+    S.edit = e;
+    before = JSON.stringify(e);
+    media.pause();
+    editor();
+    media.timeline();
+    if (innerWidth <= 880) side.scrollIntoView({ block: 'nearest' });
+  }
+  function select(id) {
+    const e = events().find((x) => x.id === id);
+    if (!e || !leave()) return;
+    start(structuredClone(e));
+    media.seek(e.kind === 'error' ? e.end : e.start);
+  }
+  function add(kind) {
+    if (!leave()) return;
+    const at = media.now(),
+      d = S.doc.video.duration;
+    const a =
+      S.range[0] ??
+      Math.max(
+        0,
+        round(Math.min(S.range[1] ?? at, d) - (S.range[1] != null || kind === 'error' ? 2 : 0))
+      );
+    const b =
+      S.range[1] ?? Math.min(d, round(S.range[0] != null ? a + 2 : kind === 'error' ? at : at + 2));
+    const end = b > a ? b : Math.min(d, round(a + 1));
+    const e = {
+      id: uid(),
+      start: a < end ? a : Math.max(0, round(end - 1)),
+      end,
+      label: '',
+      evidence: '',
+      source: '人工',
+      reviewed: false,
+    };
+    setType(e, kind);
+    start(e);
+    $('label').focus();
+  }
+  function mark(i) {
+    const t = media.now();
+    if (S.edit) {
+      const el = $(i ? 'end' : 'start');
+      el.value = t;
+      el.dispatchEvent(new Event('input'));
+      return;
+    }
+    S.range[i] = t;
+    if (S.range[0] != null && S.range[1] != null && S.range[1] <= S.range[0]) S.range[1 - i] = null;
+    media.range();
+  }
+  function editor() {
+    const e = S.edit,
+      old = events().find((v) => v.id === e.id),
+      k = e.kind;
+    const error = k === 'error',
+      qa = k === 'qa',
+      fine = k === 'fine';
+    const parents = order(
+      events().filter((v) => v.id !== e.id && v.kind === (fine ? 'coarse' : 'fine'))
+    );
+    const field = (key, name, placeholder) =>
+      `<label>${name}<textarea id="${key}" maxlength="1200" placeholder="${placeholder}">${esc(e[key])}</textarea></label>`;
+    const stamp = (
+      key,
+      title
+    ) => `<label>${title}<div class="field"><input id="${key}" type="number" step="0.001" min="0" max="${S.doc.video.duration}" value="${e[key]}">
+      <button class="mini" data-stamp="${key}" title="使用当前播放时间" aria-label="将${title}设为当前时间">${icon('in', 15)}</button></div></label>`;
+    const link = `<label>${fine ? '所属阶段' : qa ? '问答后接续的动作（可选）' : '目标细动作'}<select id="parent">${opts([['', '暂未关联'], ...parents.map((v) => [v.id, v.label + ' · ' + v.start + 's'])], e.parent)}</select></label>`;
+    side.innerHTML = `<div class="head"><button class="mini" id="back" aria-label="返回列表">${icon('back')}</button><h2>${old ? '编辑标注' : '新增标注'}</h2><span class="meta">${esc(e.source)} · ${e.reviewed ? '已确认' : '待复核'}</span></div>
+      <div class="editor">
+        <div class="modes">${choices.map(([key, title]) => `<button data-kind="${key}" class="${key} ${key === k ? 'active' : ''}">${title}</button>`).join('')}</div>
+        <div class="row">${stamp('start', '开始（秒）') + stamp('end', '结束（秒）')}</div>
+        <label>${kindLabels[k]}<input id="label" maxlength="160" placeholder="${placeholders[k]}" value="${esc(e.label)}"></label>
+        ${fine || k === 'coarse' ? `<label>完成标准<input id="criterion" maxlength="300" placeholder="什么结果出现才算完成？" value="${esc(e.criterion)}"></label>` : ''}
+        ${
+          fine && !e.parts?.length
+            ? `<label>动作结束时的结果<select id="result">${opts(
+                [
+                  ['pending', '待核验'],
+                  ['done', '已完成，有可见证据'],
+                  ['invalid', '结果失效'],
+                ],
+                e.result || 'pending'
+              )}</select></label>`
+            : ''
+        }
+        ${
+          error
+            ? `<label>错误类别<select id="category">${opts(
+                categories.map((c) => [c, c]),
+                e.category
+              )}</select></label>`
+            : ''
+        }
+        ${fine || error || qa ? link : ''}
+        ${field('evidence', qa ? '用户原话与上下文' : k === 'issue' ? '问题依据与处理结论' : error ? '错误依据' : '可见结果与证据', '写出能在画面或原声中复核的事实')}
+        ${error || qa ? field('correction', qa ? '预期回答' : '纠正提示语', '一句话说清接下来怎么做') : ''}
+        ${
+          error
+            ? `<div class="panel">
+          <h3>多模态提示</h3><small>在错误结束帧上标出目标。先看清部件再画。</small>
+          <div class="row"><button id="point" class="flex ${e.cue?.type === 'point' ? 'tint' : ''}">${icon('dot', 16)}标点</button>
+            <button class="flex ${e.cue?.type === 'arrow' ? 'tint' : ''}" id="arrow">${icon('arrow', 16)}画箭头</button>
+            <button class="flex ${e.cue?.type === 'box' ? 'tint' : ''}" id="box">画框</button>
+            <button id="clear" ${e.cue ? '' : 'disabled'}>清除</button></div>
+          ${
+            e.cue
+              ? `<small>${{ point: '点', arrow: '箭头', box: '框' }[e.cue.type]}　(${e.cue.x}, ${e.cue.y})${e.cue.type !== 'point' ? ` → (${e.cue.x2}, ${e.cue.y2})` : ''}</small>
+              <div class="row"><label>颜色<input type="color" id="cueColor" value="${esc(e.cue.color || '#e5483f')}"></label>
+              ${e.cue.type === 'point' ? `<label>半径 / 帧宽<input id="cueRadius" type="number" step="0.001" min="0.001" max="0.1" value="${e.cue.radius || 0.016}"></label>` : `<label>线宽<input type="number" min="1" max="20" id="cueWidth" value="${e.cue.width || 5}"></label>`}</div>
+              ${
+                e.cue.type === 'arrow'
+                  ? `<label>箭头用途<select id="cueRole">${opts(
+                      [
+                        ['movement', '表示移动方向'],
+                        ['locate', '只定位部件，动作由文字说明'],
+                      ],
+                      e.cue.role || 'movement'
+                    )}</select></label>`
+                  : ''
+              }`
+              : `<label>仅用文字的原因<input id="textOnlyReason" placeholder="如，部件被遮挡" value="${esc(e.textOnlyReason)}"></label>`
+          }
+          <div class="row">${stamp('until', '提示结束（秒）')}<button id="preview">${icon('play', 14)}定位预览</button></div>
+          <button id="speak">${icon('volume', 16)}试听纠正语</button>
+          <label><input id="skipWindow" type="checkbox" ${e.skipWindow ? 'checked' : ''}> 只保留候选，不自动计为指导窗口</label>
+          ${
+            e.cue
+              ? `<label>图文与仅文字相比<select id="cueRating">${opts(
+                  [
+                    ['', '未评估'],
+                    ['helpful', '更容易定位或辨明方向'],
+                    ['neutral', '没有额外帮助'],
+                    ['misleading', '指错位置或有遮挡'],
+                    ['uncertain', '无法判断'],
+                  ],
+                  e.cueRating
+                )}</select></label>
+          <small>在画面右上切换仅看文字和显示图示，按实际观感记录。</small>`
+              : ''
+          }
+        </div>`
+            : ''
+        }
+        <p class="footnote">${k === 'issue' ? '写明结论后点确认，未解决的疑问会阻止验收。' : '保存后保持待复核。对照画面核实内容和时间后，可直接确认。'}</p>
+        ${e.sourceIds?.length ? `<p class="footnote">原始事件 #${esc(e.sourceIds.join('、#'))} · 原片偏移 +${S.doc.video.offset} s</p>` : ''}
+      </div>
+      <div class="foot">${old ? `<button id="remove" class="mini" title="删除标注" aria-label="删除标注">${icon('trash')}</button>` : ''}<button id="save">保存草稿</button><button class="primary" id="confirm">${icon('check')}确认标注</button></div>`;
+    for (const key of [
+      'label',
+      'criterion',
+      'result',
+      'evidence',
+      'parent',
+      'category',
+      'correction',
+      'textOnlyReason',
+      'cueRating',
+      'start',
+      'end',
+      'until',
+    ]) {
+      const el = $(key);
+      if (!el) continue;
+      el.oninput = () => {
+        e[key] = el.type === 'number' ? round(el.valueAsNumber) : el.value;
+        if (e.cueRating && ['end', 'correction', 'until'].includes(key)) {
+          delete e.cueRating;
+          if ($('cueRating')) $('cueRating').value = '';
+        }
+        media.overlay();
+        onDraftChange();
+      };
+    }
+    bind(side, '[data-stamp]', (el) => {
+      const f = $(el.dataset.stamp);
+      f.value = media.now();
+      f.dispatchEvent(new Event('input'));
+    });
+    bind(side, '[data-kind]', (b) => {
+      if (b.dataset.kind === k) return;
+      if ((e.cue || e.correction) && !confirm('切换类型会清除当前纠正或问答内容，继续吗？')) return;
+      setType(e, b.dataset.kind);
+      media.draw(null);
+      editor();
+      onDraftChange();
+    });
+    if (error) {
+      $('skipWindow').onchange = () => (e.skipWindow = $('skipWindow').checked);
+      for (const [field, key] of Object.entries({
+        cueWidth: 'width',
+        cueRadius: 'radius',
+        cueColor: 'color',
+        cueRole: 'role',
+      })) {
+        const input = $(field);
+        if (!input) continue;
+        input.oninput = () => {
+          e.cue[key] = input.type === 'number' ? input.valueAsNumber : input.value;
+          delete e.cueRating;
+          $('cueRating').value = '';
+          media.overlay();
+        };
+      }
+      for (const type of ['point', 'arrow', 'box'])
+        click(type, () => {
+          if (!between(e.end, 0, S.doc.video.duration)) return notify('先确定错误结束帧');
+          media.draw(type);
+          if (innerWidth <= 880) $('viewer').scrollIntoView({ block: 'nearest' });
+        });
+      click('clear', () => {
+        delete e.cue;
+        delete e.cueRating;
+        media.draw(null);
+        redraw();
+      });
+      click('preview', () => {
+        media.draw(null);
+        media.seek(e.end);
+        $('viewer').scrollIntoView({ block: 'nearest' });
+      });
+      click('speak', () => {
+        if (!e.correction?.trim()) return notify('请填写提示语');
+        if (!window.speechSynthesis) return notify('浏览器未提供语音合成');
+        const msg = new SpeechSynthesisUtterance(e.correction);
+        msg.lang = 'zh-CN';
+        msg.onerror = () => notify('语音不可用，请检查本机中文语音');
+        speechSynthesis.cancel();
+        speechSynthesis.speak(msg);
+      });
+    }
+    click('back', () => {
+      if (leave()) list();
+    });
+    if (old)
+      click('remove', () => {
+        const count =
+          events().filter(
+            (x) =>
+              x.parent === e.id ||
+              leaves(baseRule(x)).includes(e.id) ||
+              x.versions?.some((v) => leaves(v.requires).includes(e.id))
+          ).length ||
+          S.doc.windows?.some((x) => x.targets?.includes(e.id)) ||
+          S.doc.outside?.some((x) => x.target === e.id);
+        if (count) return notify('仍有关联标注，请先调整关联或移除子项');
+        if (confirm('删除这条标注？可以用撤销恢复。')) {
+          leave(true);
+          commit((doc) => (doc.events = doc.events.filter((x) => x.id !== e.id)));
+        }
+      });
+    click('save', () => save(false));
+    click('confirm', () => save(true));
+  }
+  function redraw() {
+    const top = side.querySelector('.editor').scrollTop;
+    editor();
+    side.querySelector('.editor').scrollTop = top;
+    media.overlay();
+  }
+  function save(reviewed) {
+    const e = structuredClone(S.edit);
+    const d = S.doc.video.duration;
+    if (!e.label.trim()) return notify('请填写名称');
+    if (!between(e.start, 0, d) || !between(e.end, 0, d) || e.end <= e.start)
+      return notify('时段需要在视频内，结束晚于开始');
+    if (e.kind === 'error' && (!between(e.until, e.end, d) || (e.cue && !validCue(e.cue))))
+      return notify('请检查提示坐标和结束时间');
+    if (media.isDrawing()) return notify('请完成画面标记或退出绘制');
+    e.label = e.label.trim();
+    e.reviewed = reviewed;
+    const old = events().find((x) => x.id === e.id);
+    const changed = { ...S.doc, events: [...events().filter((x) => x.id !== e.id), e] };
+    if (e.parts?.length === 1) {
+      e.parts[0].start = e.start;
+      e.parts[0].end = e.end;
+    }
+    const problems = flowProblems(changed);
+    if (problems.length) return notify(problems[0].msg);
+    if (old && old.kind !== e.kind && events().some((x) => x.parent === e.id))
+      return notify('请先调整引用此项的标注');
+    if (
+      old &&
+      e.cue &&
+      old.end !== e.end &&
+      JSON.stringify(old.cue) === JSON.stringify(e.cue) &&
+      !confirm('目标帧有变化，已核对提示位置仍准确吗？')
+    )
+      return;
+    if (reviewed) {
+      const problem = issues({ ...S.doc, events: [...events().filter((x) => x.id !== e.id), e] }).find(
+        (x) => x.id === e.id
+      );
+      if (problem) return notify(problem.msg);
+    }
+    if (dirty() && old) e.edited = true;
+    if (e.cue) delete e.textOnlyReason;
+    leave(true);
+    S.range = [];
+    if (filter !== 'all' && filter !== e.kind) filter = 'all';
+    commit((doc) => {
+      doc.events = order([...doc.events.filter((x) => x.id !== e.id), e]);
+    });
+  }
+  function reset() {
+    scroll = 0;
+    filter = 'all';
+    status = '';
+    query = '';
+    tools = false;
+    list();
+  }
+  return {
+    reset,
+    list,
+    select,
+    add,
+    leave,
+    dirty,
+    mark,
+    timeChange,
+    drawn(c) {
+      S.edit.cue = {
+        ...c,
+        color: '#e5483f',
+        ...(c.type === 'point' ? { radius: 0.016 } : { width: 5 }),
+        ...(c.type === 'arrow' ? { role: 'movement' } : {}),
+      };
+      delete S.edit.cueRating;
+      redraw();
+    },
+  };
+}
