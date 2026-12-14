@@ -24,7 +24,7 @@ import (
 //go:embed web/*
 var assets embed.FS
 
-const appID = "OVO-Annotator/1.1"
+const appID = "OVO-Annotator/1.2.1"
 const defaultPort = 38765
 
 type server struct {
@@ -67,7 +67,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/api/config":
 		s.touch()
-		sendJSON(w, 200, map[string]any{"desktop": appID, "prompts": object{"astra": settings.Profiles["astra"].Rules, "astra-assistant": settings.Profiles["astra-assistant"].Rules}, "provider": provider(), "model": settings.Model, "samples": []string{"gpu", "gopro", "printer", "coffee"}})
+		sendJSON(w, 200, map[string]any{"desktop": appID, "predictionProgress": true, "prompts": object{"astra": settings.Profiles["astra"].Rules, "astra-assistant": settings.Profiles["astra-assistant"].Rules}, "provider": provider(), "model": settings.Model, "samples": []string{"gpu", "gopro", "printer", "coffee"}})
 		return
 	case "/api/hold":
 		if r.Method != "GET" || r.Header.Get("Accept") != "text/event-stream" {

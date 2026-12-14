@@ -1,3 +1,4 @@
+import { startPrediction } from './prediction.mjs';
 import { $, esc, click, bind, modal, opts, notify, download } from './ui.mjs';
 import { between, round, readDoc } from './core.mjs';
 import { gaps } from './progress.mjs';
@@ -233,6 +234,7 @@ export function autoSheet(ctx, r) {
     'Astra · GPT-6.3 预标',
     `<label>预标内容<select id="profile"><option value="astra">参考标注 · 画面与可选人声</option><option value="astra-assistant" ${assistant ? '' : 'disabled'}>实际回答 · 仅豆包声转写</option></select></label>
  <div class="row">${num('aiStart', '选段开始（秒）', S.range[0] ?? 0)}${num('aiEnd', '结束（秒）', S.range[1] ?? Math.min(video.duration, 600))}</div>
+ ${video.duration > 30 ? '<div class="minirow"><button id="try30" data-ai-range>从起点试标 30 秒</button><button id="allTime" data-ai-range>恢复整段</button><small>长视频可能需要几分钟</small></div>' : ''}
  <section id="refInputs">${text('aiGoal', '任务目标（可留空）', target.goal, '留空时只依据素材推断，不发送目录名')}
  ${optsAudio ? check('aiVoice', '附加校正后的人声选段（不含视频内嵌音轨）', false) : ''}</section>
  <div class="panel"><h3>${esc(config.provider || '离线或未连接')} · ${esc(config.model || 'gpt-6.3-astra')}</h3><p id="aiPrivacy"></p>
@@ -253,6 +255,17 @@ export function autoSheet(ctx, r) {
         '。不发送豆包声、文件名或已有标注。另存独立候选稿。';
     $('promptText').textContent = config.prompts?.[mode.value] || '请更新本机启动程序';
   }
+  if ($('try30')) {
+    click('try30', () => {
+      const start = $('aiStart').valueAsNumber;
+      if (!between(start, 0, video.duration - 0.01)) return notify('请先选择有效起点');
+      $('aiEnd').value = round(Math.min(start + 30, video.duration));
+    });
+    click('allTime', () => {
+      $('aiStart').value = 0;
+      $('aiEnd').value = Math.min(video.duration, 600);
+    });
+  }
   mode.onchange = paint;
   if (voice) voice.onchange = paint;
   paint();
@@ -266,9 +279,7 @@ export function autoSheet(ctx, r) {
     const second = profile === 'astra-assistant',
       role = second ? 'assistant' : 'user',
       goal = second ? '' : val('aiGoal');
-    const status = $('aiStatus'),
-      button = $('generate'),
-      useVoice = second || voice?.checked;
+    const useVoice = second || voice?.checked;
     if (
       !between(start, 0, video.duration) ||
       !between(end, 0, video.duration) ||
@@ -281,36 +292,37 @@ export function autoSheet(ctx, r) {
       return notify('请先独立标注参考步骤或指导时机，再对照豆包回答');
     const snapshot = structuredClone(target),
       rev = target.revision;
-    ctx.setWorking(true);
-    button.disabled = mode.disabled = true;
+    const job = startPrediction({
+      start,
+      end,
+      title: video.title,
+      kind: second ? '豆包转写' : useVoice ? '画面与人声' : '画面预标',
+      stream: config.predictionProgress,
+    });
+    const source = ctx.source();
     try {
       const payload = { goal, start, end, profile, frames: [] };
       if (useVoice) {
-        status.textContent = '正在截取' + (second ? '豆包' : '人') + '声…';
+        job.report('正在截取' + (second ? '豆包' : '人') + '声');
         payload.audio = await audioClip(
           r[role + 'Blob'],
           start,
           end,
-          (snapshot.astra?.[role + 'Offset'] || 0) / 1000
+          (snapshot.astra?.[role + 'Offset'] || 0) / 1000,
+          job.signal
         );
       }
       if (!second)
         payload.frames = await sample(
-          ctx.source(),
+          source,
           start,
           end,
-          (i, n) => (status.textContent = `本地抽帧 ${i} / ${n}`),
-          96
+          (i, n) => job.report('本地抽帧', i + ' / ' + n + ' 帧'),
+          96,
+          job.signal
         );
-      status.textContent = '正在生成候选，原稿会保留。';
-      const res = await fetch('/api/predict', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const reply = await res.json();
-      if (!res.ok || reply.profile !== profile)
-        throw Error(reply.error || '服务版本不匹配，请更新启动程序');
+      const reply = await job.predict(payload);
+      if (reply.profile !== profile) throw Error('服务版本不匹配，请更新启动程序');
       const doc = predictionDoc(snapshot, reply, payload);
       doc.author = db.unique(
         video.id,
@@ -319,23 +331,17 @@ export function autoSheet(ctx, r) {
           new Date().toLocaleTimeString('zh-CN', { hour12: false })
       );
       db.persist(readDoc(doc, video));
-      if (
-        $('dialog').contains(button) &&
-        $('dialog').open &&
-        target === S.doc &&
-        rev === target.revision
-      ) {
+      if (job.visible() && !ctx.side.dirty() && target === S.doc && rev === target.revision) {
         close();
         ctx.switchDoc(db.getDoc(video, doc.author));
         media.seek(start);
       }
+      if (job.visible()) close();
       notify('已另存待审稿「' + doc.author + '」');
     } catch (e) {
-      status.textContent = e.message;
-      notify(e.message);
+      job.fail(e);
     } finally {
-      button.disabled = mode.disabled = false;
-      ctx.setWorking(false);
+      job.finish();
     }
   });
 }

@@ -205,17 +205,24 @@ export function readDoc(doc, video) {
       ))
   )
     throw Error('原始事件格式错误');
-  if ((doc.windows || []).some((w) =>
-    (w.cue && !validCue(w.cue)) ||
-    (w.cueTrack != null && (
-      !Array.isArray(w.cueTrack) || w.cueTrack.length > 5000 ||
-      w.cueTrack.some((key, i, track) =>
-        !key || !between(key.time, w.start, w.end) || key.time === w.end ||
-        (i > 0 && key.time <= track[i - 1]?.time) ||
-        (key.cue !== null && !validCue(key.cue))
-      )
-    ))
-  )) throw Error('窗口图示或视觉关键帧无效');
+  if (
+    (doc.windows || []).some(
+      (w) =>
+        (w.cue && !validCue(w.cue)) ||
+        (w.cueTrack != null &&
+          (!Array.isArray(w.cueTrack) ||
+            w.cueTrack.length > 5000 ||
+            w.cueTrack.some(
+              (key, i, track) =>
+                !key ||
+                !between(key.time, w.start, w.end) ||
+                key.time === w.end ||
+                (i > 0 && key.time <= track[i - 1]?.time) ||
+                (key.cue !== null && !validCue(key.cue))
+            )))
+    )
+  )
+    throw Error('窗口图示或视觉关键帧无效');
   const errors = flowProblems(doc);
   if (errors.length) throw Error('请检查行为树数据，' + errors[0].msg);
   // This projection is regenerated from the editable conditions at each export.

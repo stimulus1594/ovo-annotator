@@ -1,3 +1,4 @@
+import { promptIssues, reviewedGuide, visualRequested } from './guidance.mjs';
 import { leaves, ruleAt } from './requirements.mjs';
 import { issues, round } from './core.mjs';
 import { stagesOf, stepsOf, ranges, historyFor } from './behavior.mjs';
@@ -64,6 +65,13 @@ export function progress(doc, errors = [], flat = doc?.video.flat) {
     if (!a.comparison?.trim()) need('实际回答对照');
     const windows = doc ? ranges(doc) : [];
     const holes = doc ? gaps(d) : [];
+    const prompts = windows.filter((w) => w.action === 'guide');
+    const keyframes = prompts.filter((w) => w.cueTrack?.length && !w.visualReviewed);
+    if (keyframes.length) need(keyframes.length + ' 条视觉轨待复核', 'visual', keyframes[0].id);
+    const places = prompts.filter((w) => visualRequested(w) && !w.cue);
+    const unchecked = prompts.filter((w) => !reviewedGuide(d, w) || w.promptDraft);
+    if (places.length) need(places.length + ' 条提示待定位', 'guide', places[0].id);
+    if (unchecked.length) need(unchecked.length + ' 条多模态提示待复核', 'guide', unchecked[0].id);
     if (!windows.length) need('指导窗口', 'window');
     else if (holes.length)
       need('漏标 ' + round(holes.reduce((sum, [x, y]) => sum + y - x, 0)) + ' 秒', 'window');
@@ -90,6 +98,8 @@ export function progress(doc, errors = [], flat = doc?.video.flat) {
     }
   }
   if (doc) {
+    if (flat && d.windows?.some((w) => w.promptDraft))
+      need('多模态提示草稿待确认', 'guide', d.windows.find((w) => w.promptDraft).id);
     const notes = issues(d).filter((x) => !['尚无标注', '写明操作目标'].includes(x.msg));
     for (const x of notes) if (!missing.some((m) => m.label === x.msg)) need(x.msg, 'evaluate', x.id);
     const pending = d.events.filter((e) => !e.reviewed);
@@ -264,22 +274,22 @@ export function coverage(d) {
             ? '复核提醒与等待边界'
             : ''
   );
+  const incomplete = guides.find((w) => promptIssues(w).length);
   flag(
     8,
-    !a.guideReview || !windows.length || gaps(d).length
-      ? '先核对指导时机'
-      : !guides.length
-        ? '复核全片无需提醒'
-        : guides.some(
-              (w) =>
-                !w.correction?.trim() ||
-                !w.modes?.length ||
-                !w.preferred ||
-                (w.modes.some((m) => ['point', 'box', 'arrow'].includes(m)) &&
-                  (!w.cue || !Number.isFinite(w.frame) || w.frame < w.start || w.frame >= w.end))
-            )
-          ? '补指导语、首选模态或定位帧'
-          : '',
+    incomplete
+      ? '补提示的' + promptIssues(incomplete).join('、')
+      : guides.some((w) => w.cueTrack?.length && !w.visualReviewed)
+        ? '复核视觉关键帧'
+        : !windows.length || gaps(d).length
+          ? '先补齐指导时段'
+          : guides.some((w) => !reviewedGuide(d, w) || w.promptDraft)
+            ? '逐条核对提示组合与定位'
+            : !a.guideReview
+              ? '先核对指导时机'
+              : !guides.length
+                ? '复核全片无需提醒'
+                : '',
     a.guideReview && windows.length && !gaps(d).length && !guides.length
   );
   return results;
@@ -330,5 +340,13 @@ export function referenceProblems(d) {
     )
       errors.set('guidance', '理想指导引用了豆包回答');
   }
-  return Array.from(errors, ([tab, label]) => ({ tab, label }));
+  const parts = {
+    states: '状态',
+    guidance: '提示',
+    plan: '任务树',
+    revisions: '修订',
+    deviation: '偏差',
+    evidence: '画面',
+  };
+  return Array.from(errors, ([tab, label]) => ({ tab, label: parts[tab] + ' · ' + label }));
 }

@@ -23,12 +23,24 @@ test('example scopes, source ids and fresh immutable copies', () => {
   assert.deepEqual(error(d).sourceIds, [101]);
   d.events[0].evidence = '';
   assert.ok(gpu().events[0].evidence);
+  for (const id of ['gpu', 'gopro']) {
+    const source = example(id);
+    assert.deepEqual(
+      issues(source),
+      source.events
+        .filter((e) => ['coarse', 'fine'].includes(e.kind))
+        .map((e) => ({ id: e.id, msg: '请先写完成标准' }))
+    );
+  }
 });
 
 test('quality checks require completion criteria on stages and steps, including drafts', () => {
   const d = gpu();
   const ids = ['c1', 'f1', 'f2', 'f3', 'c2', 'f4', 'f5'];
-  assert.deepEqual(issues(d), ids.map((id) => ({ id, msg: '请先写完成标准' })));
+  assert.deepEqual(
+    issues(d),
+    ids.map((id) => ({ id, msg: '请先写完成标准' }))
+  );
   for (const e of d.events.filter((e) => ids.includes(e.id))) e.criterion = '结果可见';
   assert.deepEqual(issues(d), []);
   d.events[0].criterion = '  ';

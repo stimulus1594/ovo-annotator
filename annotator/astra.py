@@ -63,9 +63,11 @@ events 每条为可观察证据 V001 等。frame_pts_s 只能引用输入帧时�
 changes 仅给有证据的 F 状态，active 进行中、done 完成、pending 待核、invalid 曾完成后失效、unknown 未知。每条必须有依据。
 deviations 标注实际偏差及重试等，错误必须关联 F，未观察到恢复则 recovered_at_s 为 null。
 guidance 按时间连续分段，不重叠。四种决策 GUIDE、WAIT、STOP、UNKNOWN。GUIDE 需有效 F 目标、指导语、模态与证据。
-modalities 只允许语音、文字、点、框。每条窗口只用一种视觉形态，框用左上和右下坐标。
+对每个 GUIDE 单独标注多模态提示，即使没有错误也要标注需要帮助的时段。明确列出文字、语音及合适的视觉方式，preferred 写具体组合。
+modalities 只允许语音、文字、点、框。每条窗口只用一种视觉形态。找部件用点，区分对象可用框，框用左上和右下坐标。动作方向用文字或语音表达，禁止在自动预标中生成箭头。
+voice_text 写能直接朗读的短句，text 写屏幕指导语或语音的文字记录。direction 说明动作方向或适用条件。display_end_s 是图示撤下时间，不得超过窗口结束或早于最后一个可见关键帧。坐标不清时保留语言提示并写明 no_visual_reason。非 GUIDE 不放提示，语音和视觉说明用空字符串。
 visual_track 逐条记录窗口内提供的采样帧时间和该帧实际位置，按时间升序，不得复制上一帧位置代替观察。目标遮挡、离开画面或镜头切换时以空 geometry 标记不可见，避免跨段插值。geometry 和 frame_pts_s 是首个可见关键帧的定位和时间。
-纯语言 geometry、visual_track 和 acceptable_region 用空数组。estimated 帧不得猜坐标。缺证据标 UNKNOWN，绝不按助手回答推定。"""
+纯语言 geometry、visual_track 和 acceptable_region 用空数组。不得猜测未提供画面的坐标。缺证据标 UNKNOWN，绝不按助手回答推定。"""
 )
 
 reference = fields(
@@ -146,6 +148,10 @@ reference = fields(
             text=TEXT,
             modalities=many(options("语音", "文字", "点", "框")),
             preferred=TEXT,
+            voice_text=TEXT,
+            direction=TEXT,
+            no_visual_reason=TEXT,
+            display_end_s=WHEN,
             frame_pts_s=WHEN,
             geometry=many(NUM),
             visual_track=many(fields(time_s=NUM, geometry=many(NUM))),

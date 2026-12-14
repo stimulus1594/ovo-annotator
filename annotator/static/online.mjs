@@ -10,6 +10,14 @@ import {
   stagesOf,
 } from './behavior.mjs';
 
+import { visualAt } from './visual-track.mjs';
+
+// A missing key or an occlusion must not be evaluated against the first frame.
+function atFrame(window, time) {
+  if (!window.cueTrack?.length) return window;
+  return { ...window, cue: visualAt(window, time), area: undefined };
+}
+
 const ratio = (n, d) => (d ? n / d : null);
 const same = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
 const canon = (groups) =>
@@ -168,10 +176,14 @@ export function simulate(doc, mode = 'given', history = true, interval = 0.5, re
       if (w.action !== 'guide' || (sent.has(w.id) && !repeat)) continue;
       const target = w.targets.find((x) => s.ready.includes(x) || s.active.includes(x));
       if (!target) continue;
+      const current = atFrame(w, time);
+      const mode = w.cueTrack?.length
+        ? w.modes.find((m) => m === 'text' || m === 'voice' || m === current.cue?.type)
+        : w.modes[0];
+      if (!mode) continue;
       sent.add(w.id);
-      const mode = w.modes[0];
-      let cue = w.cue;
-      if (!cue && w.area) {
+      let cue = current.cue;
+      if (!cue && current.area) {
         const [x, y, x2, y2] = w.area;
         cue =
           mode === 'box'
@@ -411,7 +423,11 @@ export function evaluateOnline(doc, tr, manual = {}) {
       continue;
     }
     modeHits++;
-    const pos = geometry(w, p.cue, p.mode);
+    const current = atFrame(w, f.time);
+    const pos =
+      w.cueTrack?.length && !['text', 'voice'].includes(p.mode) && p.mode !== current.cue?.type
+        ? { hit: false }
+        : geometry(current, p.cue, p.mode);
     if (!['voice', 'text'].includes(p.mode)) {
       visual++;
       visualHits += Number(pos.hit);

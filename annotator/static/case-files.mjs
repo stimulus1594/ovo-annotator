@@ -341,7 +341,8 @@ export function toBase64(bytes) {
   return btoa(text);
 }
 // Positive offset delays the track relative to the video. Resample only the chosen interval.
-export async function audioClip(blob, start, end, offset = 0) {
+export async function audioClip(blob, start, end, offset = 0, signal) {
+  signal?.throwIfAborted();
   const p = await waveInfo(blob),
     hz = 16000,
     frames = Math.round((end - start) * hz);
@@ -372,6 +373,10 @@ export async function audioClip(blob, start, end, offset = 0) {
   ])
     w.setUint16(o, val, true);
   for (let i = 0; i < frames; i++) {
+    if (signal && i % 262144 === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      signal.throwIfAborted();
+    }
     const at = (start - offset + i / hz) * p.rate - from;
     let sum = 0,
       count = 0;

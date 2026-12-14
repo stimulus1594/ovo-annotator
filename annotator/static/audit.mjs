@@ -23,7 +23,7 @@ const tabs = {
   evidence: '画面证据',
   states: '执行状态',
   deviation: '偏差与恢复',
-  guidance: '指导',
+  guidance: '指导与多模态提示',
   history: '审核历史',
 };
 const decisions = { guide: '应提醒', wait: '应等待', stop: '应撤下', unknown: '证据不足' };
@@ -445,11 +445,13 @@ export function audit(ctx, first = 'overview') {
         '<section id="auGuide" class="stack">' +
         picks('targets', '可接受的目标步骤', stepOptions, item.targets) +
         input('text', '指导语', item.correction) +
+        input('voiceText', '语音台词（可选）', item.voiceText) +
         input('acceptable', '可接受动作 · 以 | 分隔', item.acceptable?.join('|')) +
         picks('modes', '可接受模态', fields(modalities), item.modes || ['text']) +
         input('preferred', '首选方案', item.preferred || '文字') +
         input('stop', '停止条件', item.stopWhen) +
         num('frame', '定位帧（秒）', item.frame ?? begin) +
+        num('displayEnd', '图示撤下（秒，默认随提示结束）', item.displayEnd) +
         `<div class="minirow"><button data-drawing="point">画点</button><button data-drawing="arrow">画箭头</button><button data-drawing="box">画框</button><button data-drawing="">清除</button></div>` +
         input('area', '可接受区域 · 左 上 右 下', item.area?.join(' ')) +
         input('direction', '方向含义或适用条件', item.direction) +
@@ -506,6 +508,13 @@ export function audit(ctx, first = 'overview') {
         drawing = b.dataset.drawing;
         origin = null;
         if (!drawing) {
+          for (const el of form.querySelectorAll('.p_modes'))
+            if (['point', 'arrow', 'box'].includes(el.value)) el.checked = false;
+          field('preferred').value = picksOf('modes')
+            .map((m) => modalities[m])
+            .join('＋');
+          field('area').value = '';
+          field('displayEnd').value = '';
           shape = null;
           redraw();
           dirty = true;
@@ -555,7 +564,12 @@ export function audit(ctx, first = 'overview') {
           redraw();
           return notify('请重新画出有效图示');
         }
-        form.querySelector('.p_modes[value="' + drawing + '"]').checked = true;
+        for (const el of form.querySelectorAll('.p_modes'))
+          if (['point', 'arrow', 'box'].includes(el.value)) el.checked = el.value === drawing;
+        field('preferred').value = picksOf('modes')
+          .map((m) => modalities[m])
+          .join('＋');
+        if (item.cue) field('area').value = '';
         field('frame').value = clock();
         drawing = '';
         dirty = true;
@@ -800,6 +814,13 @@ export function audit(ctx, first = 'overview') {
             targets: picksOf('targets'),
             modes: picksOf('modes'),
             correction: str('text'),
+            voiceText: picksOf('modes').includes('voice') ? str('voiceText') : '',
+            textOnlyReason: shape ? '' : item.textOnlyReason,
+            cueRating: shape && JSON.stringify(shape) === JSON.stringify(item.cue) ? item.cueRating : '',
+            displayEnd: shape ? (time('displayEnd') ?? end) : undefined,
+            promptDraft: status !== '通过',
+            needsDialogue: item.needsDialogue,
+            from: item.from,
             preferred: str('preferred'),
             stopWhen: str('stop'),
             cue: shape || undefined,
@@ -815,15 +836,25 @@ export function audit(ctx, first = 'overview') {
           if (item.cueTrack?.length) {
             need(
               row.frame === item.frame &&
-                Object.keys({ ...shape, ...item.cue }).every((k) => (shape?.[k] ?? (k === 'color' ? '#e5483f' : k === 'width' ? 5 : undefined)) ===
-                  (item.cue?.[k] ?? (k === 'color' ? '#e5483f' : k === 'width' ? 5 : undefined))),
+                Object.keys({ ...shape, ...item.cue }).every(
+                  (k) =>
+                    (shape?.[k] ?? (k === 'color' ? '#e5483f' : k === 'width' ? 5 : undefined)) ===
+                    (item.cue?.[k] ?? (k === 'color' ? '#e5483f' : k === 'width' ? 5 : undefined))
+                ),
               '请在时间轴的视觉轨编辑图示和关键帧'
             );
-            need(item.cueTrack.every((key) => key.time >= start && key.time < end), '视觉关键帧将越界');
+            need(
+              item.cueTrack.every((key) => key.time >= start && key.time < end),
+              '视觉关键帧将越界'
+            );
             row.cueTrack = item.cueTrack;
             row.visualReviewed = item.visualReviewed;
           }
           need(row.correction, '请填写可直接说给用户的指导语');
+          if (shape && !row.modes.includes(shape.type))
+            throw Error('请选择已画图示对应的模态，或清除图示');
+          if (row.displayEnd != null && !(row.frame < row.displayEnd && row.displayEnd <= end))
+            throw Error('请核对图示撤下时间');
         }
         if (existing) {
           const fromError = next.events.find((e) => e.id === item.id && e.kind === 'error');
@@ -834,6 +865,7 @@ export function audit(ctx, first = 'overview') {
             if (remove) continue;
             if (w.end === item.start && row.start !== item.start) {
               w.end = row.start;
+              if (w.displayEnd != null) w.displayEnd = Math.min(w.displayEnd, w.end);
               w.endEvidence = [];
               delete a.reviews?.['guidance:' + w.id];
             }
@@ -845,7 +877,10 @@ export function audit(ctx, first = 'overview') {
             if (w.cue && w.frame != null)
               need(w.frame >= w.start && w.frame < w.end, '相邻窗口的定位帧将越界');
             if (w.cueTrack)
-              need(w.cueTrack.every((key) => key.time >= w.start && key.time < w.end), '相邻窗口的视觉关键帧将越界');
+              need(
+                w.cueTrack.every((key) => key.time >= w.start && key.time < w.end),
+                '相邻窗口的视觉关键帧将越界'
+              );
           }
         }
         if (!remove) {

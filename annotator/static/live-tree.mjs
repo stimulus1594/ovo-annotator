@@ -20,7 +20,7 @@ const isTask = (e) => e?.kind === 'fine' || e?.kind === 'coarse';
 
 // Only the tree preview sees unsaved form values. The scoring and export documents stay untouched.
 function previewDoc(doc, edit) {
-  if (!edit || edit.kind === 'visual') return doc;
+  if (!edit || edit.kind === 'guide' || edit.kind === 'visual') return doc;
   const old = byId(doc, edit.id);
   if (
     old &&
@@ -134,7 +134,8 @@ export function liveTree(S, media, side, openPanel) {
     band = -1,
     lastFollow = '';
   const collapsed = new Set();
-  const focusedEvent = (e) => (isTask(e) ? e : model.index.get(e?.parent));
+  const focusedEvent = (e) =>
+    isTask(e) ? e : model.index.get(e?.kind === 'guide' ? e.targets?.[0] : e?.parent);
 
   function tick(t, force = false) {
     if (!S.doc || panel.hidden) return;
@@ -200,7 +201,7 @@ export function liveTree(S, media, side, openPanel) {
       const refs = model.logic.get(e.id) || [];
       return `${refs.map((g) => gateButton(g, gates.get(g.id))).join('')}
         <button class="liveStep ${flags(e)}" data-live-event="${esc(e.id)}" title="${name(e)}　${e.start}–${e.end} 秒">
-        <span class="liveDot ${phaseOf(e)}"></span><span class="liveLabel">${name(e)}</span>
+        <span class="liveDot ${phaseOf(e)}" title="动作状态 · ${phaseNames[phaseOf(e)]}"></span><span class="liveLabel">${name(e)}</span>
         <span class="status${e.reviewed ? ' status-reviewed' : ''}">${e.reviewed ? '已复核' : '待复核'}</span></button>
         ${(model.links.get(e.id) || [])
           .map(
@@ -315,7 +316,7 @@ export function liveTree(S, media, side, openPanel) {
     if (liveEvent) {
       const e = model.index.get(liveEvent);
       pin = null;
-      if (S.edit?.id === e.id) {
+      if (S.edit?.id === e.id && !['guide', 'visual'].includes(S.edit.kind)) {
         media.seek(e.kind === 'error' ? e.end : e.start);
         tick(media.now(), true);
       } else side.select(e.id);
