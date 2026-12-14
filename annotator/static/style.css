@@ -696,6 +696,12 @@ aside {
 .filters small {
   font: 11px var(--mono);
 }
+#listHint {
+  display: block;
+  color: var(--dim);
+  font-size: 11px;
+  line-height: 16px;
+}
 #list {
   overflow-y: auto;
   flex: 1;
@@ -703,6 +709,8 @@ aside {
   min-height: 0;
 }
 .item {
+  touch-action: manipulation;
+  user-select: none;
   width: 100%;
   display: flex;
   gap: 12px;

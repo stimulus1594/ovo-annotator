@@ -34,6 +34,7 @@ export function sidebar(S, media, commit, onDraftChange) {
     scroll = 0,
     before = '',
     active = '',
+    located = null,
     keyTime = 0,
     visualParent = '';
   const events = () => S.doc.events;
@@ -47,6 +48,8 @@ export function sidebar(S, media, commit, onDraftChange) {
   }
   function timeChange(t, force = false) {
     if (S.edit || !$('list')) return;
+    // Several rows can start together. Keep the clicked row until the clock moves.
+    if (located && located.time !== t) located = null;
     const hit = events().filter(
       (e) => e.start <= t && t < e.end && eventsAt(e).some((part) => part.start <= t && t < part.end)
     );
@@ -56,22 +59,52 @@ export function sidebar(S, media, commit, onDraftChange) {
       hit.find((e) => e.kind === 'fine') ||
       hit[0];
     const currentHint = visiblePrompts.find((w) => w.start <= t && t < w.end);
-    const id = guides
-      ? currentHint?.id || ''
-      : selected?.id || (filter === 'all' && currentHint ? 'prompt:' + currentHint.id : '');
+    const id =
+      located?.id ??
+      (guides
+        ? currentHint?.id || ''
+        : selected?.id || (filter === 'all' && currentHint ? 'prompt:' + currentHint.id : ''));
     if (active === id && !force) return;
     active = id;
     const list = $('list');
     for (const row of list.querySelectorAll('.item')) {
       const current = (guides ? row.dataset.guideId : row.dataset.id) === id;
       row.classList.toggle('current', current);
-      if (current && S.followTree) {
+      if (current && S.followTree && !located) {
         const pane = list.getBoundingClientRect(),
           pos = row.getBoundingClientRect();
         if (pos.top < pane.top || pos.bottom > pane.bottom)
           list.scrollTop += pos.top - pane.top - (pane.height - pos.height) / 2;
       }
     }
+  }
+  function bindListRows() {
+    const pane = $('list');
+    located = null;
+    for (const row of pane.querySelectorAll('.item')) {
+      const id = row.dataset.guideId ?? row.dataset.id;
+      const guideId = row.dataset.guideId ?? (id.startsWith('prompt:') ? id.slice(7) : null);
+      const edit = () => (guideId != null ? editGuide(guideId) : select(id));
+      row.setAttribute('aria-describedby', 'listHint');
+      row.onclick = (event) => {
+        if (event.detail > 1) return;
+        const item =
+          guideId != null
+            ? visiblePrompts.find((w) => w.id === guideId)
+            : events().find((e) => e.id === id);
+        if (!item) return;
+        located = { id, time: round(item.start) };
+        media.seek(item.start);
+      };
+      row.ondblclick = edit;
+      row.onkeydown = (event) => {
+        if (event.key !== 'Enter' || event.isComposing) return;
+        event.preventDefault();
+        if (!event.repeat) edit();
+      };
+    }
+    pane.scrollTop = scroll;
+    timeChange(media.now(), true);
   }
   function list() {
     if (S.edit?.kind === 'guide') media.stopGuide();
@@ -82,7 +115,9 @@ export function sidebar(S, media, commit, onDraftChange) {
     const count = (k) => events().filter((e) => k === 'all' || k === e.kind).length;
     const tabs = [['all', '全部'], ...choices.filter(([k]) => k !== 'issue' || count(k))];
     if (!tabs.some(([k]) => k === filter)) filter = 'all';
-    side.innerHTML = `<div class="head"><h2>标注列表</h2><span class="count">${guides ? prompts.length : events().length + prompts.length}</span><div class="flex"></div>
+    side.innerHTML = `<div class="head"><div class="flex">
+      <div class="row"><h2>标注列表</h2><span class="count">${guides ? prompts.length : events().length + prompts.length}</span></div>
+      <small id="listHint">单击定位，双击编辑</small></div>
       <button id="search" class="mini" title="搜索与筛选" aria-label="搜索与筛选">${icon('search')}</button>
       <button id="filter" class="mini" title="按审核状态筛选" aria-label="按审核状态筛选">${icon('filter')}</button></div>
       <div class="guideBar"><button id="guideMode" aria-pressed="${guides}" title="独立标注正常操作和纠错提示">${icon('locate', 16)}多模态提示 <b>${prompts.length}</b>${unreviewed.length ? '<small>' + unreviewed.length + ' 待审</small>' : ''}</button><button id="addGuide" title="按 M 标注当前时段的提示" aria-label="新增多模态提示">${icon('plus', 16)}提示</button></div>
@@ -101,10 +136,7 @@ export function sidebar(S, media, commit, onDraftChange) {
     function show() {
       if (guides) {
         $('list').innerHTML = guideList(S.doc, query, status);
-        bind($('list'), '[data-guide-id]', (el) => editGuide(el.dataset.guideId));
-        active = null;
-        $('list').scrollTop = scroll;
-        timeChange(media.now(), true);
+        bindListRows();
         return;
       }
       const hints = prompts.map((w) => ({
@@ -133,12 +165,7 @@ export function sidebar(S, media, commit, onDraftChange) {
           )
           .join('') ||
         `<div class="empty">${icon('mark', 26)}<p>${events().length ? '没有匹配的标注' : '按 I 和 O 选好时段，再新增标注'}</p></div>`;
-      bind($('list'), '[data-id]', (b) =>
-        b.dataset.id.startsWith('prompt:') ? editGuide(b.dataset.id.slice(7)) : select(b.dataset.id)
-      );
-      active = null;
-      $('list').scrollTop = scroll;
-      timeChange(media.now());
+      bindListRows();
     }
     show();
     click('guideMode', () => {
