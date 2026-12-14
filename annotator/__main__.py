@@ -3,11 +3,17 @@
 import argparse
 import json
 import re
+import select
+import socket
+import threading
+import time
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import inference
+from .prediction_progress import HEARTBEAT, TIMEOUT_MESSAGE, Progress
 
 HERE = Path(__file__).resolve().parent
 HOLO = HERE.parent / "benchmarks/holoassist"
@@ -77,6 +83,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(
                 {
                     "model": inference.MODEL,
+                    "predictionProgress": True,
                     "prompts": {k: v["rules"] for k, v in inference.PROFILES.items()},
                     "provider": inference.provider(),
                     "samples": [k for k, p in MEDIA.items() if p.is_file()],
@@ -141,6 +148,8 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < n <= 48 * 1024 * 1024:
                 return self.send_json({"error": "抽帧包过大，请缩短时段"}, 413)
             request = json.loads(self.rfile.read(n))
+            if self.headers.get("Accept") == "application/x-ndjson":
+                return self.stream_prediction(request)
             result = inference.predict(request)
         except (
             ValueError,
@@ -157,6 +166,77 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             return self.send_json({"error": "模型连接失败，检查网络及登录后重试"}, 502)
         self.send_json(result)
+
+    def stream_prediction(self, request):
+        """Send a local heartbeat so a stalled model and a disconnected browser are observable."""
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        progress = Progress()
+        finished = threading.Event()
+        response = {}
+
+        def send(record):
+            raw = json.dumps(record, ensure_ascii=False, allow_nan=False).encode("utf8")
+            self.wfile.write(raw + b"\n")
+            self.wfile.flush()
+
+        def worker():
+            try:
+                response["result"] = inference.predict(request, progress)
+            except RuntimeError as exc:
+                response["error"] = str(exc)
+            except TimeoutError:
+                response["error"] = TIMEOUT_MESSAGE
+            except (OSError, HTTPException) as exc:
+                response["error"] = (
+                    TIMEOUT_MESSAGE
+                    if isinstance(exc, socket.timeout)
+                    else "模型连接中断，请检查网络和登录状态"
+                )
+            except (
+                ValueError,
+                TypeError,
+                KeyError,
+                IndexError,
+                AttributeError,
+                StopIteration,
+                OverflowError,
+            ):
+                response["error"] = "抽帧、音频或模型输出格式不符，未改动原稿"
+            finally:
+                if not response:
+                    response["error"] = "本地预标服务发生异常，未改动原稿"
+                finished.set()
+
+        try:
+            send({"progress": progress.snapshot()})
+            threading.Thread(target=worker, daemon=True).start()
+            last_ping = time.monotonic()
+            while not finished.wait(min(HEARTBEAT, 0.15)):
+                readable, _, _ = select.select([self.connection], [], [], 0)
+                if readable and not self.connection.recv(1, socket.MSG_PEEK):
+                    progress.cancel()
+                    return
+                if time.monotonic() - last_ping < HEARTBEAT:
+                    continue
+                last_ping = time.monotonic()
+                if progress.expired():
+                    progress.cancel(TIMEOUT_MESSAGE)
+                    send({"error": TIMEOUT_MESSAGE})
+                    return
+                send({"progress": progress.snapshot()})
+            if progress.stopped:
+                send({"error": progress.stopped})
+            else:
+                try:
+                    send(response)
+                except (ValueError, TypeError):
+                    send({"error": "模型返回内容无法解析，请缩短选段再试"})
+        except OSError:
+            progress.cancel()
 
 
 def main():

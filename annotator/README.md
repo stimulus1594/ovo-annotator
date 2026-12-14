@@ -1,10 +1,10 @@
 # OVO 视频标注台
 
-## 1.1 双轨数据集与八项核对
+## 1.2.1 多模态提示、双轨数据集与八项核对
+
+点击时间轴的“视觉”轨核对位置关键帧。自动预标使用点和矩形框，手工提示还可以画箭头。点击右侧“多模态提示”查看待审稿，按 I、O 选时段，按 M 编辑文字、语音和画面标记。预标可查看进度、转到后台或取消。
 
 启动后点 **选择目录** 或 **打开 ZIP**。在主窗口按红黄绿进度筛选案例，通过 **逐条审核** 核对任务树、版本依赖、对话、画面、状态、偏差与指导。详细操作和文件对应关系见 [Astra 数据集标注指南](docs/Astra-数据集标注指南.md)。普通本地视频仍使用通用预标，双轨案例使用独立的 Astra 提示词。
-
-Astra 预标每次最多处理 600 秒和 96 张抽样画面。可选附加人声，豆包声单独转写。新流程已用模拟响应验证，真实素材未提交给模型。
 
 **建议保留粗、细两层。** 做视频检索和流程分段时，标到子目标即可。要评估下一步指导、操作纠错或插问后的接续，就在相关阶段加标能独立核验的动作。先标一个完整阶段，再决定哪里值得细分。重要错误和有歧义的片段优先复核。
 
@@ -26,7 +26,7 @@ Astra 预标每次最多处理 600 秒和 96 张抽样画面。可选附加人�
 
 ## 开始试标
 
-**发给标注同学**可用[三平台软件包](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.1.0/OVO-1.1-Windows-Mac-Linux.zip)。完整解压后打开对应系统的程序。Windows 为 x64，macOS 支持 Intel 和 Apple 芯片，Linux 提供 x86_64 和 ARM64。程序使用本机默认浏览器，端口为 38765。Windows 未做发布者签名，Mac 仅本地签名、未经公证。也可以用 Chrome 或 Edge 打开[独立离线版](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.1.0/OVO-Offline.html)，可查看既有模型稿、标注和评测。生成新的预标需要应用版和本机可用的模型账号。不同入口之间请通过 JSONL 迁移稿件。
+**发给标注同学**可下载[三平台软件包](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.2.1/OVO-1.2.1-Windows-Mac-Linux.zip)。完整解压后打开对应系统的程序。Windows 为 x64，macOS 支持 Intel 和 Apple 芯片，Linux 提供 x86_64 和 ARM64。程序使用本机默认浏览器，端口为 38765。Windows 未做发布者签名，Mac 仅本地签名、未经公证。也可以用 Chrome 或 Edge 打开[独立离线版](https://github.com/stimulus1594/ovo-annotator/releases/download/v1.2.1/OVO-Offline.html)，可查看既有模型稿、标注和评测。生成新的预标需要应用版和本机可用的模型账号。不同入口之间请通过 JSONL 迁移稿件。
 
 **开发环境**可用下面的方式从源码启动，使用独立端口 8765。
 

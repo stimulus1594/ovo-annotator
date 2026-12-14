@@ -84,6 +84,9 @@ async function test(browser, url) {
   await click(event('f4'));
   assert.equal(await sel('#result').inputValue(), changedResult);
   assert.equal(await badge('f4'), '待复核');
+  await click('#resultAt');
+  assert.match(await text('#clock'), /24\.862/);
+  assert.match(await text('#toast'), /结束时动作状态/);
   await sel('#criterion').fill('能看清显卡固定位置');
   await click('#confirm');
   assert.equal(await badge('f4'), '已复核');
@@ -100,12 +103,16 @@ async function test(browser, url) {
   assert.equal(await sel('#standard').inputValue(), '能看清显卡和挡板的固定位置');
   assert.equal(await sel('.pick0[value="f2"]').isChecked(), true);
   assert.equal(await sel('#labSec').inputValue(), '5.1');
-  for (const action of [
-    () => click('[data-focus="f2"]'),
-    () => click('[data-lab="graph"]'),
-    () => click('#dismiss'),
-    () => p.keyboard.press('Escape'),
-  ]) {
+  // Switching nodes or tabs keeps separate drafts. Only destructive exits ask.
+  await click('[data-focus="f2"]');
+  await sel('#standard').fill('第二个节点的临时标准');
+  await click('[data-lab="graph"]');
+  await click('[data-lab="tree"]');
+  await click('[data-focus="f4"]');
+  assert.equal(await sel('#standard').inputValue(), '能看清显卡和挡板的固定位置');
+  assert.equal(await sel('.pick0[value="f2"]').isChecked(), true);
+  assert.match(await text('#pendingNodes'), /f2/);
+  for (const action of [() => click('#dismiss'), () => p.keyboard.press('Escape')]) {
     handleDialog = (d) => d.dismiss();
     await action();
     assert.equal(handleDialog, undefined);
@@ -114,14 +121,19 @@ async function test(browser, url) {
   await click('#storeGates');
   assert.match(await text('#toast'), /已保存/);
   await click('[data-focus="f2"]');
+  assert.equal(await sel('#standard').inputValue(), '第二个节点的临时标准');
   await click('[data-focus="f4"]');
   assert.equal(await sel('#standard').inputValue(), '能看清显卡和挡板的固定位置');
   assert.equal(await sel('.pick0[value="f2"]').isChecked(), true);
   await sel('#standard').fill('未保存的标准');
-  handleDialog = (d) => d.accept();
   await click('[data-focus="f2"]');
-  assert.equal(handleDialog, undefined);
   await click('[data-focus="f4"]');
+  assert.equal(await sel('#standard').inputValue(), '未保存的标准');
+  handleDialog = (d) => d.accept();
+  await click('#dismiss');
+  assert.equal(handleDialog, undefined);
+  await click(event('f4'));
+  await click('#tree');
   assert.equal(await sel('#standard').inputValue(), '能看清显卡和挡板的固定位置');
   await click('#dismiss');
   await click('#undo');
@@ -225,11 +237,24 @@ async function testVisual(browser, url) {
   const d = example('gpu');
   const point = (x) => ({ type: 'point', x, y: 0.5 });
   d.author = 'Visual test';
-  d.windows = [{
-    id: 'W001', action: 'guide', start: 0, end: 5, targets: ['f1'],
-    modes: ['point'], correction: '视觉测试', cue: point(0.2), frame: 1,
-    cueTrack: [{ time: 1, cue: point(0.2) }, { time: 3, cue: point(0.8) }, { time: 4, cue: null }],
-  }];
+  d.windows = [
+    {
+      id: 'W001',
+      action: 'guide',
+      start: 0,
+      end: 5,
+      targets: ['f1'],
+      modes: ['point'],
+      correction: '视觉测试',
+      cue: point(0.2),
+      frame: 1,
+      cueTrack: [
+        { time: 1, cue: point(0.2) },
+        { time: 3, cue: point(0.8) },
+        { time: 4, cue: null },
+      ],
+    },
+  ];
   const p = await browser.newPage({ viewport: { width: 1360, height: 820 } });
   p.setDefaultTimeout(5000);
   const errors = [];
@@ -246,14 +271,18 @@ async function testVisual(browser, url) {
     return v.readyState >= 2 && !v.seeking && Math.abs(v.currentTime - 15.5) < 0.05;
   });
   const seek = async (t) => {
-    await sel('#player').evaluate((v, t) => { v.currentTime = t; }, t);
+    await sel('#player').evaluate((v, t) => {
+      v.currentTime = t;
+    }, t);
     await p.waitForFunction((t) => {
       const v = document.querySelector('#player');
       return !v.seeking && Math.abs(v.currentTime - t) < 0.05;
     }, t);
   };
   await seek(2);
-  const x = await sel('#overlay circle').first().evaluate((c) => +c.getAttribute('cx') / c.ownerSVGElement.clientWidth);
+  const x = await sel('#overlay circle')
+    .first()
+    .evaluate((c) => +c.getAttribute('cx') / c.ownerSVGElement.clientWidth);
   assert.ok(Math.abs(x - 0.5) < 0.03, x);
   await seek(3.5);
   assert.equal(await sel('#overlay circle').count(), 0);

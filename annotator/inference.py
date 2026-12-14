@@ -1,6 +1,7 @@
 """Single structured prediction on time-stamped frames. No annotation files in the input."""
 
 import base64
+import http.client
 import json
 import math
 import os
@@ -14,6 +15,7 @@ import urllib.error
 import urllib.request
 
 from .astra import PROFILES
+from .prediction_progress import IDLE_SECONDS, MAX_SECONDS, TIMEOUT_MESSAGE
 
 MODEL = "gpt-6.3-astra"
 MAX_FRAMES = 60
@@ -130,7 +132,22 @@ def prepare(request):
     return json.dumps(packet, ensure_ascii=False), urls
 
 
-def responses(prompt, urls, rules=RULES, schema=SCHEMA, audio=""):
+def cancellable_opener(progress):
+    # Limit cancellation to this request's TLS connection. Keep the standard
+    # urllib certificate verification and proxy behavior.
+    class Connection(http.client.HTTPSConnection):
+        def connect(self):
+            super().connect()
+            progress.bind_socket(self.sock)
+
+    class Handler(urllib.request.HTTPSHandler):
+        def https_open(self, req):
+            return self.do_open(Connection, req)
+
+    return urllib.request.build_opener(Handler()).open
+
+
+def responses(prompt, urls, rules=RULES, schema=SCHEMA, audio="", progress=None):
     content = [{"type": "input_text", "text": prompt}]
     content.extend({"type": "input_image", "image_url": url} for url in urls)
     if audio:
@@ -158,10 +175,16 @@ def responses(prompt, urls, rules=RULES, schema=SCHEMA, audio=""):
         "Authorization", "Bearer " + os.environ["OPENAI_API_KEY"]
     )
     try:
-        with urllib.request.urlopen(req, timeout=420) as response:
+        open_request = (
+            cancellable_opener(progress) if progress else urllib.request.urlopen
+        )
+        with open_request(req, timeout=420) as response:
             data = json.load(response)
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"OpenAI HTTP {e.code}，请检查权限、额度或网络") from None
+    finally:
+        if progress:
+            progress.bind_socket(None)
     if not data.get("model", "").startswith(MODEL) or data.get("status") != "completed":
         raise RuntimeError("未得到指定模型的完整输出")
     return next(
@@ -172,7 +195,7 @@ def responses(prompt, urls, rules=RULES, schema=SCHEMA, audio=""):
     )
 
 
-def codex_prediction(prompt, urls, rules=RULES, schema=SCHEMA, audio=""):
+def codex_prediction(prompt, urls, rules=RULES, schema=SCHEMA, audio="", progress=None):
     """One schema-constrained image classification via the signed-in Codex app server."""
     args = ["codex", "app-server", "--stdio"]
     for feature in ("multi_agent", "shell_tool", "apps", "computer_use", "browser_use"):
@@ -189,7 +212,14 @@ def codex_prediction(prompt, urls, rules=RULES, schema=SCHEMA, audio=""):
             encoding="utf-8",
         ) as proc,
     ):
-        timer = threading.Timer(450, proc.kill)
+
+        def kill_timeout():
+            if progress:
+                progress.cancel(TIMEOUT_MESSAGE)
+            else:
+                proc.kill()
+
+        timer = threading.Timer(MAX_SECONDS if progress else IDLE_SECONDS, kill_timeout)
         timer.start()
 
         def request(seq, method, params):
@@ -201,6 +231,8 @@ def codex_prediction(prompt, urls, rules=RULES, schema=SCHEMA, audio=""):
                 return
             for line in proc.stdout:
                 data = json.loads(line)
+                if progress:
+                    progress.record(data)
                 if data.get("id") != seq:
                     continue
                 if "error" in data:
@@ -209,6 +241,9 @@ def codex_prediction(prompt, urls, rules=RULES, schema=SCHEMA, audio=""):
             raise RuntimeError("Codex 服务中断或超时")
 
         try:
+            if progress:
+                progress.bind(proc)
+                progress.update("connect")
             request(
                 1,
                 "initialize",
@@ -240,6 +275,8 @@ def codex_prediction(prompt, urls, rules=RULES, schema=SCHEMA, audio=""):
             inputs.extend({"type": "image", "url": url} for url in urls)
             if audio:
                 inputs.append({"type": "audio", "url": audio})
+            if progress:
+                progress.update("submit")
             request(
                 3,
                 "turn/start",
@@ -254,8 +291,22 @@ def codex_prediction(prompt, urls, rules=RULES, schema=SCHEMA, audio=""):
             prediction = None
             for line in proc.stdout:
                 event = json.loads(line)
+                if progress:
+                    progress.record(event)
                 method = event.get("method")
                 params = event.get("params", {})
+                if method == "error" and not params.get("willRetry"):
+                    reason = str((params.get("error") or {}).get("message", "")).lower()
+                    if any(k in reason for k in ("rate limit", "usage limit", "quota")):
+                        raise RuntimeError("模型额度不足或请求受限，请检查账号额度")
+                    if any(
+                        k in reason
+                        for k in ("context length", "too large", "input too long")
+                    ):
+                        raise RuntimeError("模型输入过长，请缩短选段")
+                    if "audio" in reason:
+                        raise RuntimeError("模型未接受音频，请检查账号或尝试仅发送画面")
+                    raise RuntimeError("模型请求失败，请检查账号、网络和选段大小")
                 if method == "model/rerouted":
                     raise RuntimeError("模型发生切换，已丢弃结果")
                 if method in ("item/started", "item/completed"):
@@ -271,8 +322,10 @@ def codex_prediction(prompt, urls, rules=RULES, schema=SCHEMA, audio=""):
             raise RuntimeError("本机 Codex 未返回结果，请检查登录、模型权限与网络")
         finally:
             timer.cancel()
+            if progress:
+                progress.bind(None)
             if proc.poll() is None:
-                proc.terminate()
+                proc.kill()
 
 
 def normalize(rows, start, end):
@@ -320,7 +373,7 @@ def normalize(rows, start, end):
 lock = threading.Lock()
 
 
-def predict(request):
+def predict(request, progress=None):
     prompt, urls = prepare(request)
     engine = provider()
     if not engine:
@@ -331,6 +384,13 @@ def predict(request):
     try:
         profile = request.get("profile", "")
         handle = responses if engine == "Responses API" else codex_prediction
+        options = {}
+        if progress:
+            if engine == "Responses API":
+                progress.update("api")
+            else:
+                progress.update("connect")
+            options["progress"] = progress
         if profile:
             spec = PROFILES[profile]
             data = json.loads(
@@ -340,13 +400,14 @@ def predict(request):
                     spec["rules"],
                     spec["schema"],
                     request.get("audio", ""),
+                    **options,
                 )
             )
             if not isinstance(data, dict) or not isinstance(data.get("dialogue"), list):
                 raise ValueError("缺少转写列表")
             result = {"astra": data, "profile": profile}
         else:
-            raw = handle(prompt, urls)
+            raw = handle(prompt, urls, **options)
             result = {
                 "events": normalize(
                     json.loads(raw)["events"], request["start"], request["end"]
@@ -354,6 +415,8 @@ def predict(request):
             }
     finally:
         lock.release()
+    if progress:
+        progress.update("check")
     return {
         "model": MODEL,
         "provider": engine,

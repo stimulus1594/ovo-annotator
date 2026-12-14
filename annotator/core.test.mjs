@@ -22,12 +22,29 @@ test('example scopes, source ids and fresh immutable copies', () => {
   assert.equal(error(d).end + d.video.offset, 179.587);
   assert.deepEqual(error(d).sourceIds, [101]);
   d.events[0].evidence = '';
+  assert.ok(gpu().events[0].evidence);
   for (const id of ['gpu', 'gopro']) {
     const source = example(id);
-    assert.deepEqual(issues(source), source.events
-      .filter((e) => ['coarse', 'fine'].includes(e.kind))
-      .map((e) => ({ id: e.id, msg: '补充可观察的完成标准' })));
+    assert.deepEqual(
+      issues(source),
+      source.events
+        .filter((e) => ['coarse', 'fine'].includes(e.kind))
+        .map((e) => ({ id: e.id, msg: '请先写完成标准' }))
+    );
   }
+});
+
+test('quality checks require completion criteria on stages and steps, including drafts', () => {
+  const d = gpu();
+  const ids = ['c1', 'f1', 'f2', 'f3', 'c2', 'f4', 'f5'];
+  assert.deepEqual(
+    issues(d),
+    ids.map((id) => ({ id, msg: '请先写完成标准' }))
+  );
+  for (const e of d.events.filter((e) => ids.includes(e.id))) e.criterion = '结果可见';
+  assert.deepEqual(issues(d), []);
+  d.events[0].criterion = '  ';
+  assert.deepEqual(issues(d), [{ id: 'c1', msg: '请先写完成标准' }]);
 });
 
 test('a duplicate prediction is a false positive, a wrong label is not a semantic hit', () => {
@@ -82,8 +99,8 @@ test('error category, prompt frame, placement and direction are evaluated separa
 test('quality checks cover evidence, links, bounds, rationale, unresolved reports and bad overlays', () => {
   const d = gpu(),
     e = error(d);
-  for (const action of d.events.filter((e) => ['coarse', 'fine'].includes(e.kind)))
-    action.criterion = '测试完成标准';
+  for (const node of d.events.filter((node) => ['coarse', 'fine'].includes(node.kind)))
+    node.criterion = '结果可见';
   e.cueRating = 'misleading';
   assert.equal(ratings(d).misleading, 1);
   assert.equal(issues(d).length, 1);
