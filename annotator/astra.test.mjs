@@ -10,11 +10,11 @@ import {
   audioClip,
 } from './static/case-files.mjs';
 import { blank, readDoc } from './static/core.mjs';
-import { flowProblems, stateAt, dependencyGraph, planFor } from './static/behavior.mjs';
+import { flowProblems, stateAt, dependencyGraph, planFor, ranges } from './static/behavior.mjs';
 import { progress, coverage, gaps } from './static/progress.mjs';
 import { importCase, exportCase, toAstra, predictionDoc } from './static/astra-format.mjs';
 import { job } from './static/online.mjs';
-import { visualAt } from './static/visual-track.mjs';
+import { visualAt, visualSeconds } from './static/visual-track.mjs';
 
 const video = {
   title: 'C001',
@@ -236,9 +236,31 @@ test('visual keyframes and review survive an Astra review package round trip', a
   const w = (await importCase(files, video, 'C001')).windows[0];
   assert.deepEqual(w.cueTrack, d.windows[0].cueTrack);
   assert.equal(w.visualReviewed, true);
-  assert.ok(Math.abs(visualAt(w, 3).x - 0.4) < 1e-8);
+  assert.equal(visualAt(w, 3), null);
   assert.equal(visualAt(w, 5), null);
   assert.equal(visualAt(w, 9), null);
+});
+test('linked visual annotation survives packaging without replacing a wait window', async () => {
+  const d = fixture();
+  d.windows.push({
+    id: 'manual', action: 'guide', visualOnly: true, targets: ['F01'], start: 1.1, end: 2.8,
+    cueTrack: [{ time: 1.1, cue: { type: 'point', x: 0.2, y: 0.4 } }, { time: 2.1, cue: null }],
+    modes: ['point'], visualReviewed: true,
+  });
+  assert.deepEqual(visualSeconds(1.1, 2.8), [1.1, 2.1]);
+  assert.deepEqual(visualSeconds(0.3, 2.3), [0.3, 1.3]);
+  assert.deepEqual(flowProblems(d), []);
+  assert.deepEqual(ranges(d).map((w) => w.action), ['wait']);
+  const files = await zipEntries(makeZip(await exportCase(d, 'C001', progress(d))));
+  assert.ok(files.has('visuals.jsonl'));
+  const imported = await importCase(files, video, 'C001');
+  const w = imported.windows.find((w) => w.visualOnly);
+  assert.deepEqual(w.targets, ['F01']);
+  assert.deepEqual(w.cueTrack.map((k) => k.time), [1.1, 2.1]);
+  assert.equal(w.visualReviewed, true);
+  assert.deepEqual(ranges(imported).map((w) => w.action), ['wait']);
+  imported.events[1].start = 1.5;
+  assert.ok(flowProblems(imported).some((p) => p.id === 'F01' && /视觉标注/.test(p.msg)));
 });
 test('failed, invalidated, recovered and non-applicable cases are distinguished', () => {
   const d = fixture();

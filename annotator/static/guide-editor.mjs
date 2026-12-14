@@ -12,8 +12,6 @@ import {
   reviewedGuide,
 } from './guidance.mjs';
 
-const names = { point: '标点', arrow: '箭头', box: '画框' };
-const palette = { point: 'dot', arrow: 'arrow', box: 'full' };
 const enabled = (on) => (on ? 'checked' : '');
 const guideAt = (doc, t) => guideRows(doc).find((w) => w.start <= t && t < w.end);
 const parts = (arr) => arr.map((x) => modalities[x]).join('＋');
@@ -84,21 +82,9 @@ export function guideEditor({ S, media, leave, list, commit, onChange, selectVis
  <div id="voiceFields"><label>语音台词<input id="voiceText" maxlength="1000" placeholder="留空时朗读指导语" value="${esc(w.voiceText)}"></label></div>
  <div class="row guideListen"><button id="speak">${icon('volume', 15)}试听</button><button id="preview">${icon('play', 14)}预览提示</button></div></div>
  <div class="guideFormBlock"><h3>画面标记 <small id="guideVisualStatus"></small></h3>
- ${d.windows?.some((v) => v.id === w.id) ? '<button id="trackEdit" type="button">编辑视觉关键帧' + (w.cueTrack?.length ? ' · ' + w.cueTrack.length + (w.visualReviewed ? ' 已复核' : ' 待复核') : '') + '</button>' : ''}
- <div class="row guideShapes">${visualModes.map((m) => `<button id="${m}" data-shape="${m}">${icon(palette[m], 15)}${names[m]}</button>`).join('')}<button id="clear">清除</button></div>
- <small id="shapeNote">在视频上点击标点，拖动绘制箭头或框。</small>
+ ${d.windows?.some((v) => v.id === w.id) ? '<button id="trackEdit" type="button">逐秒标注位置' + (w.cueTrack?.length ? ' · ' + w.cueTrack.length + (w.visualReviewed ? ' 已复核' : ' 待复核') : '') + '</button>' : '<small>先保存提示，再打开它逐秒标位置。也可从细标直接新增。</small>'}
+ <small id="shapeNote"></small>
  <div id="guideShapeData">
- <div class="row">${stamp('guideFrame', '定位帧（秒）', w.frame)}${stamp('guideUntil', '图示撤下（秒）', w.displayEnd)}</div>
- <div class="row"><label>颜色<input id="guideColor" type="color" value="${esc(w.cue?.color || '#e5483f')}"></label>
- <label id="widthLabel">线宽 px<input id="guideWidth" type="number" step="1" min="1" max="20" value="${w.cue?.width || 5}"></label>
- <label id="radiusLabel">半径 / 帧宽<input id="guideRadius" type="number" min=".001" max=".1" step=".001" value="${w.cue?.radius || 0.016}"></label></div>
- <label id="arrowRoleLabel">箭头用途<select id="guideArrowRole">${opts(
-   [
-     ['locate', '只定位目标'],
-     ['movement', '指示运动方向'],
-   ],
-   w.cue?.role || 'movement'
- )}</select></label>
  <label>方向含义或适用条件<input id="direction" value="${esc(w.direction)}" maxlength="300" placeholder="如箭头仅指位置"></label>
  <label>可接受区域 · 左 上 右 下<input id="guideArea" value="${esc(w.area?.join(' '))}" placeholder="可选，范围 0–1"></label>
  <label>对照仅用语言的效果<select id="guideRating">${opts(
@@ -121,36 +107,23 @@ export function guideEditor({ S, media, leave, list, commit, onChange, selectVis
  <small id="guideMissing"></small></div>
  <div class="foot"><button id="save">保存草稿</button><button class="primary" id="confirm">${icon('check', 15)}确认提示</button></div>`;
   const tracked = !!w.cueTrack?.length;
-  if ($('trackEdit')) click('trackEdit', () => selectVisual(w.id, w.frame ?? w.start));
-  if (tracked) {
-    side.querySelector('.guideShapes').hidden = true;
-    for (const id of ['guideFrame', 'guideColor', 'guideWidth', 'guideRadius', 'guideArrowRole'])
-      $(id).disabled = true;
-    side.querySelector('[data-stamp="guideFrame"]').disabled = true;
-  }
-  const dirtyShape = () => {
-    delete w.cueRating;
-    $('guideRating').value = '';
-  };
+  if ($('trackEdit')) click('trackEdit', () => selectVisual(w.id));
   function update() {
     const cue = w.cue,
       visual = !!cue || w.modes.some((m) => visualModes.includes(m));
     $('voiceFields').hidden = !$('useVoice').checked;
     $('guideShapeData').hidden = !visual;
     $('noVisual').hidden = visual;
-    $('arrowRoleLabel').hidden = cue?.type !== 'arrow';
-    $('widthLabel').hidden = cue?.type === 'point';
-    $('radiusLabel').hidden = cue?.type !== 'point';
-    $('clear').disabled = !visual;
-    for (const k of visualModes) $(k).classList.toggle('tint', cue?.type === k);
     $('guideVisualStatus').textContent = cue
       ? '已画' + modalities[cue.type]
       : visual
         ? '待定位'
         : '可选';
-    $('shapeNote').textContent = cue
-      ? `${cue.x}, ${cue.y}` + (cue.type === 'point' ? '' : ` → ${cue.x2}, ${cue.y2}`)
-      : '在视频上点击标点，拖动绘制箭头或框。';
+    $('shapeNote').textContent = w.cueTrack?.length
+      ? '仅显示逐秒记录的位置，移动镜头后请重新核对。'
+      : cue
+        ? '旧图示仅在原标记时刻显示。'
+        : '每秒独立标记，目标被遮挡时选择“不可见”。';
     const missing = promptIssues(w);
     $('guideMissing').textContent = missing.length
       ? '待补　' + missing.join('、')
@@ -187,8 +160,6 @@ export function guideEditor({ S, media, leave, list, commit, onChange, selectVis
   for (const [id, k] of Object.entries({
     start: 'start',
     end: 'end',
-    guideFrame: 'frame',
-    guideUntil: 'displayEnd',
   })) {
     $(id).oninput = () => {
       const t = $(id).valueAsNumber,
@@ -196,13 +167,10 @@ export function guideEditor({ S, media, leave, list, commit, onChange, selectVis
       w[k] = t;
       if (id === 'end' && w.displayEnd === old) {
         w.displayEnd = t;
-        $('guideUntil').value = $(id).value;
       }
       if (id === 'start' && !w.cue) {
         w.frame = t;
-        $('guideFrame').value = $(id).value;
       }
-      if (w.cue && id === 'guideFrame') dirtyShape();
       update();
     };
     $(id).onchange = () => media.seek(w[k]);
@@ -216,13 +184,6 @@ export function guideEditor({ S, media, leave, list, commit, onChange, selectVis
     w.targets = Array.from(side.querySelectorAll('[name=target]:checked'), (x) => x.value);
     update();
   };
-  $('guideArrowRole').onchange = () => {
-    if (w.cue?.type === 'arrow') {
-      w.cue.role = $('guideArrowRole').value;
-      dirtyShape();
-      update();
-    }
-  };
   $('guideCut').onchange = () => {
     w.truncated = $('guideCut').checked;
     update();
@@ -232,65 +193,6 @@ export function guideEditor({ S, media, leave, list, commit, onChange, selectVis
     w.area = v ? v.split(/[\s,，]+/).map(Number) : undefined;
     update();
   };
-  for (const [id, k] of [
-    ['guideColor', 'color'],
-    ['guideWidth', 'width'],
-    ['guideRadius', 'radius'],
-  ]) {
-    $(id).oninput = () => {
-      if (w.cue) {
-        w.cue[k] = k === 'color' ? $(id).value : $(id).valueAsNumber;
-        dirtyShape();
-        update();
-      }
-    };
-  }
-  function drawn(shape) {
-    if (w.cue && w.area) {
-      delete w.area;
-      $('guideArea').value = '';
-      notify('已重画图示，请重新核对可接受区域');
-    }
-    w.cue = {
-      ...shape,
-      ...(shape.type === 'arrow' ? { role: $('guideArrowRole').value } : {}),
-      color: $('guideColor').value,
-      ...(shape.type === 'point'
-        ? { radius: $('guideRadius').valueAsNumber }
-        : { width: $('guideWidth').valueAsNumber }),
-    };
-    dirtyShape();
-    delete w.textOnlyReason;
-    $('guideNoVisual').value = '';
-    w.frame = media.now();
-    $('guideFrame').value = w.frame;
-    if (w.displayEnd <= w.frame || w.displayEnd > w.end) {
-      w.displayEnd = w.end;
-      $('guideUntil').value = w.end;
-    }
-    updateModes();
-  }
-  bind(side, '[data-shape]', (b) => {
-    if (
-      !between(w.start, 0, d.video.duration) ||
-      !between(w.end, 0, d.video.duration) ||
-      w.end <= w.start
-    )
-      return notify('请先设置有效时段');
-    const t = media.now();
-    media.draw(b.dataset.shape, t >= w.start && t < w.end ? t : w.start);
-    if (innerWidth <= 880) $('viewer').scrollIntoView({ block: 'nearest' });
-  });
-  click('clear', () => {
-    media.draw(null);
-    delete w.cue;
-    delete w.area;
-    w.direction = '';
-    $('guideArea').value = $('direction').value = '';
-    w.modes = w.modes.filter((m) => !visualModes.includes(m));
-    dirtyShape();
-    updateModes();
-  });
   click('speak', () => media.speak((w.modes.includes('voice') && w.voiceText?.trim()) || w.correction));
   click('preview', () => {
     media.draw(null);
@@ -329,5 +231,4 @@ export function guideEditor({ S, media, leave, list, commit, onChange, selectVis
   click('confirm', () => write(true));
   if (existing) click('remove', () => write(false, true));
   update();
-  return { drawn };
 }

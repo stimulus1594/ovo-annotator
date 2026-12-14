@@ -67,7 +67,7 @@ async function frameAt(reader, t, signal) {
   await loaded;
 }
 
-export async function sample(src, start, end, onStep, limit = 60, signal) {
+export async function sample(src, start, end, onStep, limit = 60, signal, sampleTimes) {
   signal?.throwIfAborted();
   const reader = await inspect(src, signal);
   try {
@@ -79,10 +79,10 @@ export async function sample(src, start, end, onStep, limit = 60, signal) {
     );
     canvas.width = Math.round(reader.videoWidth * scale);
     canvas.height = Math.round(reader.videoHeight * scale);
-    const count = Math.min(limit, Math.ceil((end - start) * 2)),
+    const count = sampleTimes?.length ?? Math.min(limit, Math.ceil((end - start) * 2)),
       frames = [];
     for (let i = 0; i < count; i++) {
-      const t = round(start + ((end - start) * i) / count);
+      const t = sampleTimes?.[i] ?? round(start + ((end - start) * i) / count);
       signal?.throwIfAborted();
       await frameAt(reader, t, signal);
       signal?.throwIfAborted();
@@ -206,8 +206,7 @@ export function player(S, callbacks) {
       draft = S.edit;
     const editingGuide = draft?.kind === 'guide';
     const editingVisual = draft?.kind === 'visual';
-    $('cueTools').hidden =
-      !!drawing || !(draft?.kind === 'error' || (editingGuide && !draft.cueTrack?.length));
+    $('cueTools').hidden = !!drawing || !draft?.cue || !(draft.kind === 'error' || editingGuide);
     $('toggleCue').disabled = !draft?.cue;
     if (!draft || !draft.cue || drawing) textOnly = false;
     const toggle = textOnly ? '显示图示' : '仅看文字';
@@ -223,7 +222,8 @@ export function player(S, callbacks) {
           ? active(draft)
             ? draft
             : null
-          : S.doc.windows?.find(within) || S.doc.events.find((x) => !x.skipWindow && active(x));
+          : S.doc.windows?.find((w) => !w.visualOnly && within(w)) ||
+            S.doc.events.find((x) => !x.skipWindow && active(x));
     const language = e?.action !== 'guide' || e.modes?.includes('text') || textOnly;
     const msg = drawing
       ? drawing === 'box'
@@ -243,7 +243,19 @@ export function player(S, callbacks) {
     }
     if ($('hint').textContent !== (msg || '')) $('hint').textContent = msg || '';
     $('hint').hidden = !msg;
-    const cue = e?.action === 'guide' ? visualAt(e, t) : cueVisible(e, t) ? e.cue : null;
+    const manual =
+      !editingGuide && !editingVisual && draft?.kind !== 'error'
+        ? S.doc.windows?.filter(
+            (w) => w.visualOnly && within(w) && (draft?.kind !== 'fine' || w.targets.includes(draft.id))
+          )
+        : [];
+    const cue = manual?.length
+      ? manual.map((w) => visualAt(w, t)).find(Boolean)
+      : e?.action === 'guide'
+        ? visualAt(e, t)
+        : cueVisible(e, t)
+          ? e.cue
+          : null;
     const key = [textOnly, e?.id, JSON.stringify(cue), svg.clientWidth, svg.clientHeight].join(':');
     if (svg.dataset.key !== key) {
       svg.dataset.key = key;
@@ -277,8 +289,10 @@ export function player(S, callbacks) {
     tick();
     reveal();
   }
+  let drawingTime;
   function draw(mode, at = S.edit?.end) {
     drawing = mode;
+    if (mode) drawingTime = at;
     origin = null;
     $('cancelDraw').hidden = !mode;
     svg.classList.toggle('drawing', !!mode);
@@ -317,6 +331,10 @@ export function player(S, callbacks) {
   };
   svg.onpointerup = (e) => {
     if (!origin) return;
+    if (!v.paused || Math.abs(now() - drawingTime) > 0.017) {
+      draw(null);
+      return notify('画面已变化，请返回选定的秒重新标记');
+    }
     const c = shape(e);
     origin = null;
     if (!validCue(c)) {
@@ -331,10 +349,6 @@ export function player(S, callbacks) {
   };
   svg.onpointercancel = () => draw(null);
   click('cancelDraw', () => draw(null));
-  click('quickPoint', () => $('point').click());
-  click('quickArrow', () => $('arrow').click());
-  click('quickBox', () => $('box').click());
-  click('quickSpeak', () => $('speak').click());
   click('toggleCue', () => {
     textOnly = !textOnly;
     seek(S.edit.kind === 'guide' ? S.edit.frame : S.edit.end);
@@ -463,6 +477,10 @@ export function player(S, callbacks) {
             .filter((w) => w.action === 'guide')
             .flatMap((w) => {
               const frames = visualFrames(S.edit?.kind === 'visual' && S.edit.id === w.id ? S.edit : w);
+              if (!frames.length && w.visualOnly)
+                return [
+                  `<button class="visualMark off" data-visual="${esc(w.id)}" data-key-time="${w.start}" style="left:${pct(w.start, duration())}" title="待标注" aria-label="待标注"></button>`,
+                ];
               return frames.map(({ time: at, cue }) => {
                 const label =
                   (cue?.type === 'point'

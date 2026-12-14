@@ -1,4 +1,5 @@
 import { $, esc, click, bind, modal, opts, notify } from './ui.mjs';
+import { visualAt } from './visual-track.mjs';
 import { round, order, between, uid, validCue, readDoc, issues } from './core.mjs';
 import {
   stepsOf,
@@ -138,8 +139,7 @@ export function audit(ctx, first = 'overview') {
     version = -1,
     currentRule,
     shape = null,
-    drawing = '',
-    origin,
+    currentVisual,
     dirty = false,
     preview;
   const clock = () => round(preview?.currentTime ?? media.now());
@@ -213,8 +213,7 @@ export function audit(ctx, first = 'overview') {
     preview?.pause();
     preview = null;
     shape = null;
-    drawing = '';
-    origin = null;
+    currentVisual = null;
     const body = $('auditBody');
     $('auditTabs').innerHTML = fields(tabs)
       .map(
@@ -431,6 +430,7 @@ export function audit(ctx, first = 'overview') {
       if (item.kind === 'error' && item.start != null)
         html += '<p>该条关联主窗口报错，类别、时段与纠正语在主窗口修改。</p>';
     } else if (tab === 'guidance') {
+      currentVisual = item;
       shape = item.cue ? structuredClone(item.cue) : null;
       html =
         `<div class="minirow">${gaps(d)
@@ -450,12 +450,10 @@ export function audit(ctx, first = 'overview') {
         picks('modes', '可接受模态', fields(modalities), item.modes || ['text']) +
         input('preferred', '首选方案', item.preferred || '文字') +
         input('stop', '停止条件', item.stopWhen) +
-        num('frame', '定位帧（秒）', item.frame ?? begin) +
-        num('displayEnd', '图示撤下（秒，默认随提示结束）', item.displayEnd) +
-        `<div class="minirow"><button data-drawing="point">画点</button><button data-drawing="arrow">画箭头</button><button data-drawing="box">画框</button><button data-drawing="">清除</button></div>` +
+        '<small>位置请在主窗口的视觉轨逐秒核对。此处只预览已标记的时刻。</small>' +
         input('area', '可接受区域 · 左 上 右 下', item.area?.join(' ')) +
         input('direction', '方向含义或适用条件', item.direction) +
-        `<div class="row">${input('color', '颜色', shape?.color || '#e5483f', 'color')}${num('width', '线宽 px', shape?.width || 5)}</div></section>`;
+        '</section>';
     }
     const review = note(item, cursor);
     form.innerHTML =
@@ -498,83 +496,11 @@ export function audit(ctx, first = 'overview') {
       field('action').onchange();
       bind(form, '[data-hole]', (b) => {
         const [a, z] = b.dataset.hole.split(',');
-        field('start').value = field('frame').value = a;
+        field('start').value = a;
         field('end').value = z;
         seek(+a);
         dirty = true;
       });
-      field('frame').onchange = () => seek(time('frame'));
-      bind(form, '[data-drawing]', (b) => {
-        drawing = b.dataset.drawing;
-        origin = null;
-        if (!drawing) {
-          for (const el of form.querySelectorAll('.p_modes'))
-            if (['point', 'arrow', 'box'].includes(el.value)) el.checked = false;
-          field('preferred').value = picksOf('modes')
-            .map((m) => modalities[m])
-            .join('＋');
-          field('area').value = '';
-          field('displayEnd').value = '';
-          shape = null;
-          redraw();
-          dirty = true;
-        } else {
-          seek(time('frame'));
-          notify(drawing === 'point' ? '在左侧画面点击目标' : '在左侧画面拖动标记');
-        }
-      });
-      const canvas = $('auditDraw');
-      const pos = (e) => {
-        const rect = canvas.getBoundingClientRect();
-        return {
-          x: round(Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width))),
-          y: round(Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height))),
-        };
-      };
-      canvas.onpointerdown = (e) => {
-        if (drawing) {
-          origin = pos(e);
-          canvas.setPointerCapture(e.pointerId);
-        }
-      };
-      canvas.onpointermove = (e) => {
-        if (origin) {
-          const p = pos(e);
-          shape =
-            drawing === 'point'
-              ? { type: drawing, ...origin }
-              : drawing === 'arrow'
-                ? { type: drawing, ...origin, x2: p.x, y2: p.y }
-                : {
-                    type: drawing,
-                    x: Math.min(origin.x, p.x),
-                    y: Math.min(origin.y, p.y),
-                    x2: Math.max(origin.x, p.x),
-                    y2: Math.max(origin.y, p.y),
-                  };
-          redraw();
-        }
-      };
-      canvas.onpointerup = (e) => {
-        if (!origin) return;
-        canvas.onpointermove(e);
-        origin = null;
-        if (!validCue(shape)) {
-          shape = null;
-          redraw();
-          return notify('请重新画出有效图示');
-        }
-        for (const el of form.querySelectorAll('.p_modes'))
-          if (['point', 'arrow', 'box'].includes(el.value)) el.checked = el.value === drawing;
-        field('preferred').value = picksOf('modes')
-          .map((m) => modalities[m])
-          .join('＋');
-        if (item.cue) field('area').value = '';
-        field('frame').value = clock();
-        drawing = '';
-        dirty = true;
-        redraw();
-      };
       if (shape) seek(item.frame ?? begin);
     }
 
@@ -803,11 +729,9 @@ export function audit(ctx, first = 'overview') {
         if (restore) row = structuredClone(restore);
         else if (row.action === 'guide' && !remove) {
           if (shape) {
-            shape.color = str('color');
-            shape.width = time('width');
             need(
-              validCue(shape) && between(time('frame'), start, end) && time('frame') < end,
-              '核对图示、线宽和定位帧'
+              validCue(shape) && between(item.frame, start, end) && item.frame < end,
+              '原图示将越界，请在主窗口核对逐秒位置'
             );
           }
           Object.assign(row, {
@@ -817,14 +741,14 @@ export function audit(ctx, first = 'overview') {
             voiceText: picksOf('modes').includes('voice') ? str('voiceText') : '',
             textOnlyReason: shape ? '' : item.textOnlyReason,
             cueRating: shape && JSON.stringify(shape) === JSON.stringify(item.cue) ? item.cueRating : '',
-            displayEnd: shape ? (time('displayEnd') ?? end) : undefined,
+            displayEnd: shape ? item.displayEnd : undefined,
             promptDraft: status !== '通过',
             needsDialogue: item.needsDialogue,
             from: item.from,
             preferred: str('preferred'),
             stopWhen: str('stop'),
             cue: shape || undefined,
-            frame: shape ? time('frame') : null,
+            frame: shape ? item.frame : null,
             direction: str('direction'),
             acceptable: str('acceptable').split('|').filter(Boolean),
             area: str('area')
@@ -835,20 +759,11 @@ export function audit(ctx, first = 'overview') {
           });
           if (item.cueTrack?.length) {
             need(
-              row.frame === item.frame &&
-                Object.keys({ ...shape, ...item.cue }).every(
-                  (k) =>
-                    (shape?.[k] ?? (k === 'color' ? '#e5483f' : k === 'width' ? 5 : undefined)) ===
-                    (item.cue?.[k] ?? (k === 'color' ? '#e5483f' : k === 'width' ? 5 : undefined))
-                ),
-              '请在时间轴的视觉轨编辑图示和关键帧'
-            );
-            need(
               item.cueTrack.every((key) => key.time >= start && key.time < end),
               '视觉关键帧将越界'
             );
             row.cueTrack = item.cueTrack;
-            row.visualReviewed = item.visualReviewed;
+            row.visualReviewed = item.visualReviewed && item.start === start && item.end === end;
           }
           need(row.correction, '请填写可直接说给用户的指导语');
           if (shape && !row.modes.includes(shape.type))
@@ -862,7 +777,7 @@ export function audit(ctx, first = 'overview') {
           const idx = wins.findIndex((w) => w.id === item.id);
           if (idx >= 0) wins.splice(idx, 1);
           for (const w of wins) {
-            if (remove) continue;
+            if (remove || w.visualOnly) continue;
             if (w.end === item.start && row.start !== item.start) {
               w.end = row.start;
               if (w.displayEnd != null) w.displayEnd = Math.min(w.displayEnd, w.end);
@@ -942,8 +857,9 @@ export function audit(ctx, first = 'overview') {
     const width = (el.width = 1000),
       height = (el.height = Math.round((1000 * d.video.height) / d.video.width));
     const pen = el.getContext('2d');
+    const shape = visualAt(currentVisual, clock());
     if (!shape || tab !== 'guidance') return;
-    pen.strokeStyle = $('au_color')?.value || shape.color || '#e5483f';
+    pen.strokeStyle = shape.color || '#e5483f';
     pen.lineWidth = 4;
     const x = shape.x * width,
       y = shape.y * height,

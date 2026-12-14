@@ -631,7 +631,7 @@ export function reviewPanel(S, media, side, commit, openCase) {
    <div id="guideOptions" class="stack"><label>给用户的指导语<input id="winText" maxlength="500"></label><label>停止条件<input id="winStop" maxlength="300"></label><label>可接受的目标步骤</label><div class="picks">${inputList(all(), [selected], 'targetIds')}</div>
    <label>可接受的提示方式</label><div class="picks">${inputList(Object.entries(modalities), ['text'], 'modes')}</div>
    <label>视觉目标区域（左，上，右，下）<input id="area" placeholder="0.22, 0.36, 0.57, 0.82"></label>
-   <label>参考报错的图示（可选）<select id="cueExample">${opts([['', '按目标区域判定'], ...d.events.filter((e) => e.kind === 'error' && e.cue).map((e) => [e.id, e.label])], '')}</select></label></div>
+   <small>位置在主窗口打开已保存的提示后逐秒标注。</small></div>
    ${check('heard', '仅对历史对话组计分', false)}<label>适用条件与依据<input id="condition" placeholder="说明为什么该提醒或等待"></label>
    <button id="storeWin" class="primary">保存窗口</button></section></div>`;
     $('decision').onchange = () => ($('guideOptions').hidden = $('decision').value !== 'guide');
@@ -667,7 +667,6 @@ export function reviewPanel(S, media, side, commit, openCase) {
               .value.trim()
               .split(/[,，\s]+/)
               .map(Number);
-          w.cue = byId(next, $('cueExample').value)?.cue;
         }
         if (
           ranges(next).some(

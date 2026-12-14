@@ -98,6 +98,9 @@ export function progress(doc, errors = [], flat = doc?.video.flat) {
     }
   }
   if (doc) {
+    const pendingVisuals = (d.windows || []).filter((w) => w.visualOnly && !w.visualReviewed);
+    if (pendingVisuals.length)
+      need(pendingVisuals.length + ' 条逐秒视觉标注待复核', 'visual', pendingVisuals[0].id);
     if (flat && d.windows?.some((w) => w.promptDraft))
       need('多模态提示草稿待确认', 'guide', d.windows.find((w) => w.promptDraft).id);
     const notes = issues(d).filter((x) => !['尚无标注', '写明操作目标'].includes(x.msg));
@@ -118,7 +121,8 @@ export function invalidateReview(before, after) {
   }
   if (diff('dialogues')) after.astra.voiceReview = after.astra.safe = false;
   if (diff('events') || diff('goal')) after.astra.safe = false;
-  if (diff('windows')) after.astra.guideReview = false;
+  const guidance = (d) => JSON.stringify((d.windows || []).filter((w) => !w.visualOnly));
+  if (guidance(before) !== guidance(after)) after.astra.guideReview = false;
   if (before.astra?.knownAt !== after.astra.knownAt && before.astra?.safe) after.astra.safe = false;
 }
 
@@ -280,7 +284,7 @@ export function coverage(d) {
     incomplete
       ? '补提示的' + promptIssues(incomplete).join('、')
       : guides.some((w) => w.cueTrack?.length && !w.visualReviewed)
-        ? '复核视觉关键帧'
+        ? '复核逐秒视觉标注'
         : !windows.length || gaps(d).length
           ? '先补齐指导时段'
           : guides.some((w) => !reviewedGuide(d, w) || w.promptDraft)

@@ -599,12 +599,14 @@ kbd {
   background: #d8f5e8;
   z-index: 2;
 }
-.visualKeys {
+.visualKeys,
+.visualLinks {
   display: grid;
   gap: 4px;
   margin-top: 10px;
 }
-.visualKeys button {
+.visualKeys button,
+.visualLink {
   justify-content: space-between;
   font-variant-numeric: tabular-nums;
 }

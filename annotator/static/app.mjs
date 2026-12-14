@@ -294,6 +294,8 @@ $('fileDoc').onchange = run(async () => {
   switchDoc(d, true);
   notify('已另存为「' + d.author + '」');
 });
+const visualPending = (doc) =>
+  (doc.windows || []).filter((w) => (w.visualOnly || w.cueTrack?.length) && !w.visualReviewed).length;
 click('export', () => {
   if (!S.doc || hasDraft()) return;
   const doc = S.doc,
@@ -304,13 +306,14 @@ click('export', () => {
     !notes.length &&
     pending === 0 &&
     !guideRows(doc).some((w) => w.promptDraft) &&
+    !visualPending(doc) &&
     (!report || report.key === 'done')
       ? 'reviewed'
       : 'draft';
   modal(
     '导出标注',
     `<div class="panel"><h3>${esc(video().title)} · ${esc(doc.author)}</h3>
-    <p>${doc.events.length} 条操作标注，${guideRows(doc).length} 条多模态提示，${notes.length} 项需修正，${pending} 条待复核。将以${state === 'draft' ? '草稿' : '已审核'}状态导出。</p></div>
+    <p>${doc.events.length} 条操作标注，${guideRows(doc).length} 条多模态提示，${visualPending(doc)} 条视觉标注待复核，${notes.length} 项需修正，${pending} 条待复核。将以${state === 'draft' ? '草稿' : '已审核'}状态导出。</p></div>
     <p>JSONL 每行一个视频，包含来源、起止秒数、层级关系、纠正提示、坐标和审核状态。视频文件单独保留。</p>
     <div class="row"><button id="json" class="flex">下载 JSON</button><button class="primary flex" id="jsonl">${icon('download')}下载 JSONL</button></div>
     ${
@@ -463,7 +466,7 @@ function evaluation() {
   modal(
     '质检与评测',
     `<div class="panel"><h3>当前稿 · ${esc(doc.author)}</h3>
-    <p>${doc.events.length} 条操作标注，${guideRows(doc).length} 条多模态提示，${flags.length} 项需修正，${pending.length} 条待复核。${!flags.length && !pending.length && !guideRows(doc).some((w) => w.promptDraft) && (!collection.active() || collection.report().key === 'done') ? '已通过本稿检查。' : '未完成审核，导出时保留草稿状态。'}</p>
+    <p>${doc.events.length} 条操作标注，${guideRows(doc).length} 条多模态提示，${visualPending(doc)} 条视觉标注待复核，${flags.length} 项需修正，${pending.length} 条待复核。${!flags.length && !pending.length && !guideRows(doc).some((w) => w.promptDraft) && !visualPending(doc) && (!collection.active() || collection.report().key === 'done') ? '已通过本稿检查。' : '未完成审核，导出时保留草稿状态。'}</p>
     ${
       collection.active()
         ? '<p>案例缺项　' +
@@ -563,8 +566,9 @@ click('help', () => {
     <div><h3>细标 · 一个可独立核验的结果</h3><p>用“动词＋对象”命名，写明结果并关联阶段。例如抽出电池，以电池离开仓口为证。同一目标的反复尝试合并，可并行动作允许重叠。抽帧猜测必须回看原视频。</p></div>
     <div><h3>同屏核对行为树</h3><p>左侧任务树跟随播放时间，点击节点可定位并编辑，切到“依赖图”可检查 AND 和 OR。编辑中可以回看其他步骤，未保存的修改会保留在右侧。点“跟随”暂停自动滚动，再点一次返回当前步骤。</p></div>
     <div><h3>行为树与状态</h3><p>点“编辑行为树”设置完成标准与前置。每个条件组内任选一个，所有组都要满足。动作结束后默认待核验，有视觉证据再记完成。结果失效时记录原因，恢复后在同一步追加完成证据。</p></div>
-    <div><h3>多模态提示</h3><p>在右侧打开多模态提示，或点时间轴的提示轨。I、O 选时段，按 M 新建。可组合文字、语音和画面标记，单独设置定位帧与撤下时间。语音台词可单写，留空时使用指导语。试听仅用本机中文语音。无需先标错误。</p></div>
-    <div><h3>操作报错</h3><p>关联目标细动作，写纠正语。在错误结束帧点部件、拖动箭头或框选区域，设提示结束时间并回放。箭头可用于定位或表示运动方向。位置不明时写原因，仅保留文字。静态标记不追踪物体。</p></div>
+    <div><h3>多模态提示</h3><p>在右侧打开多模态提示，或点时间轴的提示轨。I、O 选时段，按 M 新建。文字与语音按提示时段保存。保存后点“逐秒标注位置”补充图示。语音台词可单写，留空时使用指导语。试听仅用本机中文语音。无需先标错误。</p></div>
+    <div><h3>操作报错</h3><p>关联目标细动作，写纠正语。设提示结束时间并回放。位置不明时写原因。</p></div>
+    <div><h3>逐秒视觉标注</h3><p>保存细标后点“新建逐秒视觉标注”，选择起止时间。从起点每隔 1 秒检查一帧，分别标点、画框或选“不可见”。不会沿用上一秒的位置。全部标完后点“确认复核”。</p></div>
     <div><h3>在线评测</h3><p>先标提醒和等待窗口。主测隐藏导师对话，历史组仅开放已结束对话。规则自检只演示评分逻辑，外部模型分数需导入逐拍轨迹。未审案例仅作练习。</p></div>
     <div><h3>问答与疑问</h3><p>问答记原话、预期答复与后续动作。遮挡、音画缺失或判断争议请记为“疑问”，补证后再确认。显卡样片只保留用户提问声，GoPro 样片无声。</p></div>
     <div><h3>独立试标与评测</h3><p>右上角切换或新建独立稿。多人用同一视频分别导出 JSONL，再导入到一台机器对照。检查引用和时间范围，逐条确认后再交付。质检比较时间、错误类型和视觉落点，话术和实际帮助效果需另做人工与真人试验。</p></div>

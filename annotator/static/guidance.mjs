@@ -1,3 +1,4 @@
+import { visualAt } from './visual-track.mjs';
 import { between, round, uid, validCue } from './core.mjs';
 import { ranges, stepsOf, modalities, flowProblems } from './behavior.mjs';
 
@@ -12,7 +13,8 @@ export const modeLabel = (w) =>
 export const promptLabel = (w) => w.correction || w.voiceText || w.reason || '待补提示语';
 export const reviewedGuide = (doc, w) => doc.astra?.reviews?.['guidance:' + w.id]?.status === '通过';
 export function cueVisible(w, t) {
-  return !!w?.cue && (w.frame == null || t >= w.frame) && (w.displayEnd == null || t < w.displayEnd);
+  if (w?.kind === 'error') return !!w.cue && Math.abs(t - w.end) <= 0.017;
+  return !!visualAt(w, t);
 }
 export function promptIssues(w) {
   const missing = [];
@@ -99,7 +101,10 @@ export function editGuidance(doc, draft, { remove = false, confirmed = false } =
       throw Error('请核对提示起止时间');
     if (
       old?.visualReviewed &&
-      (JSON.stringify(old.cue) !== JSON.stringify(w.cue) || old.frame !== w.frame)
+      (old.start !== w.start ||
+        old.end !== w.end ||
+        JSON.stringify(old.cue) !== JSON.stringify(w.cue) ||
+        old.frame !== w.frame)
     )
       w.visualReviewed = false;
     if (w.cueTrack?.length) {
@@ -145,7 +150,7 @@ export function editGuidance(doc, draft, { remove = false, confirmed = false } =
   }
   for (const other of next.windows || []) {
     if (other.id === w.id) continue;
-    if (remove || other.end <= w.start || other.start >= w.end) {
+    if (other.visualOnly || remove || other.end <= w.start || other.start >= w.end) {
       result.push(other);
       continue;
     }

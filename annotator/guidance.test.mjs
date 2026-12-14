@@ -101,7 +101,7 @@ test('the visual and the language have independent end times, and both survive A
   assert.equal(restored.cue.role, 'locate');
   assert.deepEqual(
     [2.4, 2.5, 3.1, 4, 5].map((t) => cueVisible(restored, t)),
-    [false, true, true, false, false]
+    [false, true, false, false, false]
   );
   assert.throws(() => editGuidance(d, { ...w, displayEnd: 7 }), /撤下时间/);
 });
@@ -146,12 +146,13 @@ test('editing a derived hint creates only one guidance row and preserves its err
   assert.equal(removed.events.length, 3);
 });
 
-test('manual arrows retain their display interval while tracked hints stop across occlusion', async () => {
+test('old and new markers are visible only on observed frames', async () => {
   const { visualAt } = await import('./static/visual-track.mjs');
   const d = example(),
     w = promptFor(d);
   assert.equal(visualAt(w, 2), null);
-  assert.equal(visualAt(w, 3.5).role, 'locate');
+  assert.equal(visualAt(w, 2.5).role, 'locate');
+  assert.equal(visualAt(w, 3.5), null);
   assert.equal(visualAt(w, 4), null);
   const point = (x) => ({ type: 'point', x, y: 0.5, radius: 0.01 });
   const track = [
@@ -178,7 +179,8 @@ test('manual arrows retain their display interval while tracked hints stop acros
   const { next } = editGuidance(d, draft, { confirmed: true });
   assert.deepEqual(next.windows[0].cueTrack, track);
   assert.equal(next.windows[0].visualReviewed, true);
-  assert.equal(visualAt(next.windows[0], 3).x, 0.4);
+  assert.equal(visualAt(next.windows[0], 3), null);
+  assert.equal(visualAt(next.windows[0], 3.5).x, 0.6);
   assert.equal(visualAt(next.windows[0], 4.5), null);
   assert.throws(() => editGuidance(d, { ...draft, end: 4.9 }), /关键帧/);
   const files = await zipEntries(makeZip(await exportCase(next, 'C001', progress(next))));
@@ -186,4 +188,103 @@ test('manual arrows retain their display interval while tracked hints stop acros
   assert.deepEqual(back.windows[0].cueTrack, track);
   assert.equal(back.windows[0].voiceText, '修改后的语音');
   assert.equal(back.windows[0].visualReviewed, true);
+});
+
+test('camera movement never fills missing seconds, even between adjacent identical shapes', async () => {
+  const { visualAt, visualSeconds, pendingSecond, visualSamples } = await import(
+    './static/visual-track.mjs'
+  );
+  const cue = (x) => ({ type: 'point', x, y: 0.2 });
+  const w = {
+    start: 5.2,
+    end: 8.3,
+    cueTrack: [
+      { time: 5.2, cue: cue(0.2) },
+      { time: 6.2, cue: cue(0.9) },
+      { time: 7.2, cue: null },
+    ],
+  };
+  const samples = visualSamples(0.25, 600.25, 96);
+  assert.equal(samples.length, 96);
+  assert.equal(new Set(samples).size, 96);
+  assert.ok(samples.every((t) => t % 1 === 0.25));
+  assert.equal(samples.at(-1), 599.25);
+  assert.deepEqual(visualSamples(5.2, 6.6, 96), [5.2, 6.2]);
+  assert.deepEqual(visualSeconds(5.2, 6.6), [5.2, 6.2]);
+  assert.deepEqual(visualSeconds(5.2, 5.201), [5.2]);
+  assert.equal(visualAt(w, 5.2).x, 0.2);
+  assert.equal(visualAt(w, 5.7), null);
+  assert.equal(visualAt(w, 6.2).x, 0.9);
+  for (const t of [6.6, 7.2, 8.2, 8.3]) assert.equal(visualAt(w, t), null);
+  assert.equal(pendingSecond(w), 8.2);
+  assert.equal(pendingSecond(w, 8.2), 8.2);
+});
+test('editing guidance preserves overlapping visual records and a separate visual review', async () => {
+  const { invalidateReview } = await import('./static/progress.mjs');
+  const d = example();
+  d.astra = { guideReview: true };
+  const before = structuredClone(d);
+  const visual = {
+    id: 'W02',
+    visualOnly: true,
+    action: 'guide',
+    start: 1.5,
+    end: 7,
+    targets: ['F01'],
+    modes: [],
+    cueTrack: [],
+    visualReviewed: false,
+  };
+  d.windows.push(visual);
+  invalidateReview(before, d);
+  assert.equal(d.astra.guideReview, true);
+  const { next, affected } = editGuidance(d, promptFor(d));
+  assert.deepEqual(
+    affected.map((w) => w.id),
+    ['W01']
+  );
+  assert.deepEqual(
+    next.windows.find((w) => w.id === 'W02'),
+    visual
+  );
+  assert.ok(progress(next).missing.some((x) => x.id === 'W02' && /逐秒/.test(x.label)));
+});
+test('empty, partially observed and fully invisible independent tracks survive Astra export', async () => {
+  for (const n of [0, 1, 2]) {
+    const d = example();
+    const cueTrack = [
+      { time: 1.1, cue: null },
+      { time: 2.1, cue: null },
+    ].slice(0, n);
+    d.windows.push({
+      id: 'W02',
+      visualOnly: true,
+      action: 'guide',
+      start: 1.1,
+      end: 2.5,
+      targets: ['F01'],
+      modes: [],
+      cueTrack,
+      visualReviewed: n === 2,
+    });
+    const files = await zipEntries(makeZip(await exportCase(d, 'C001', progress(d))));
+    const imported = await importCase(files, video, 'C001');
+    const manual = imported.windows.find((w) => w.visualOnly);
+    assert.deepEqual(manual.cueTrack, cueTrack);
+    assert.equal(!!manual.visualReviewed, n === 2);
+    assert.deepEqual(manual.modes, []);
+    assert.equal(guideRows(imported).length, 0);
+    assert.equal(
+      progress(imported).missing.some((x) => /逐秒/.test(x.label)),
+      n !== 2
+    );
+    if (n < 2) {
+      manual.visualReviewed = true;
+      assert.throws(() => readDoc(imported, video), /逐秒/);
+    }
+    if (n === 2) {
+      manual.cueTrack[1].time = 1.9;
+      assert.throws(() => readDoc(imported, video), /逐秒/);
+    }
+  }
 });

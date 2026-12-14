@@ -326,7 +326,7 @@ export function dataset(ctx) {
     if (m.tab.startsWith('audit:')) return audit(ctx, m.tab.split(':')[1]);
     if (m.tab === 'visual') {
       const w = S.doc.windows?.find((w) => w.id === m.id);
-      if (w?.cueTrack?.length) return side.selectVisual(w.id, w.cueTrack[0].time);
+      if (w?.visualOnly || w?.cueTrack?.length) return side.selectVisual(w.id);
     }
     if (m.tab === 'guide') return side.editGuide(m.id);
     if (m.tab === 'event') return side.select(m.id);

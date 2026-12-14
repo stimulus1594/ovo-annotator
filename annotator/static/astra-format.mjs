@@ -321,7 +321,19 @@ function convert(video, raw, author, start = 0, end = video.duration) {
   }
   doc.events = order(doc.events);
   doc.dialogues = raw.dialogue.map((row) => toSpeech(row, start, end, row.speaker));
-  doc.windows = raw.guidance.filter((w) => !w.ovo_gap).map(toWindow);
+  doc.windows = raw.guidance
+    .filter((w) => !w.ovo_gap)
+    .map(toWindow)
+    .concat(
+      (raw.visuals || []).map((w) => {
+        const row = toWindow(w);
+        row.visualOnly = true;
+        row.cueTrack ??= row.cue ? [{ time: row.frame, cue: row.cue }] : [];
+        row.modes = [...new Set((row.cueTrack || []).flatMap((k) => (k.cue ? [k.cue.type] : [])))];
+        delete row.promptDraft;
+        return row;
+      })
+    );
   return readDoc(doc, video);
 }
 function uniqueRows(rows, key) {
@@ -480,21 +492,24 @@ export async function importCase(files, video, id) {
     '案例编号、时长或视频校验值不匹配'
   );
   const raw = { meta, plan: JSON.parse(await read('plan.json')) };
-  for (const k of schemaRows)
+  const tables = files.has(base + 'visuals.jsonl') ? [...schemaRows, 'visuals'] : schemaRows;
+  for (const k of tables)
     raw[k] = (await read(k + '.jsonl'))
       .split(/\r?\n/)
       .filter((l) => l.trim())
       .map((l) => JSON.parse(l));
   validate(raw, 0, video.duration);
+  if (raw.visuals) uniqueRows([...raw.guidance, ...raw.visuals], 'id');
   const doc = convert(video, raw, 'Astra 审核稿');
   if (files.has(base + 'audit.json')) doc.astra.audit = JSON.parse(await read('audit.json'));
   return doc;
 }
 
 function visual(w, video) {
-  const cue = w.cue,
+  const first = w.cueTrack?.find((k) => k.cue);
+  const cue = w.cueTrack ? first?.cue : w.cue,
     geo = cue ? geometryOf(cue) : null;
-  const t = geo ? (w.frame ?? w.start) : null;
+  const t = geo ? (first?.time ?? w.frame ?? w.start) : null;
   if (geo) requireThat(t >= w.start && t < w.end, '定位帧必须在指导窗口内');
   return {
     geometry: geo,
@@ -517,7 +532,7 @@ function visual(w, video) {
           color: cue.color || '#e5483f',
           stroke_width: cue.width || 5,
           unit: 'px',
-          display_s: [t, w.displayEnd || w.end],
+          ...(w.displayEnd != null || !w.cueTrack ? { display_s: [t, w.displayEnd ?? w.end] } : {}),
         }
       : null,
   };
@@ -727,8 +742,9 @@ export function toAstra(doc, id, report) {
       gap: true,
     })),
   ].sort((x, y) => x.start - y.start);
-  const winNames = names(windows, (x) => x.id, 'W');
-  const guidance = windows.map((w) => ({
+  const manualWindows = (doc.windows || []).filter((w) => w.visualOnly);
+  const winNames = names([...windows, ...manualWindows], (x) => x.id, 'W');
+  const guidanceRow = (w) => ({
     id: winNames.get(w),
     decision: w.action.toUpperCase(),
     start_s: w.start,
@@ -752,7 +768,9 @@ export function toAstra(doc, id, report) {
     stop_when: w.stopWhen || '',
     truncated: !!w.truncated,
     ovo_gap: !!w.gap,
-  }));
+  });
+  const guidance = windows.map(guidanceRow);
+  const visuals = manualWindows.map(guidanceRow);
   const checkpoints = new Set([
     0,
     ...(a.details?.revisions || []).map((x) => x.time_s),
@@ -835,7 +853,7 @@ export function toAstra(doc, id, report) {
     history: a.history || [],
     previous: a.audit ?? null,
   };
-  return { meta, plan, dialogue, events, states, changes, deviations: devs, guidance, audit };
+  return { meta, plan, dialogue, events, states, changes, deviations: devs, guidance, visuals, audit };
 }
 async function captureEvidence(data, src) {
   const files = [],
@@ -843,7 +861,7 @@ async function captureEvidence(data, src) {
     marks = [];
   for (const row of data.events)
     if (row.frame_pts_s != null) marks.push([row.frame_pts_s, (path) => (row.source = path)]);
-  for (const w of data.guidance) {
+  for (const w of [...data.guidance, ...data.visuals]) {
     if (w.geometry) marks.push([w.frame_pts_s, (path) => (w.style.image = path)]);
     for (const key of w.visual_track || [])
       if (key.geometry.length)
@@ -904,6 +922,7 @@ export async function exportCase(doc, id, report, src) {
   for (const k of ['meta', 'plan', 'audit'])
     entries.push([k + '.json', JSON.stringify(data[k], null, 2) + '\n']);
   for (const k of [...schemaRows, 'changes']) entries.push([k + '.jsonl', joinLines(data[k])]);
+  if (data.visuals.length) entries.push(['visuals.jsonl', joinLines(data.visuals)]);
   const overview = data.audit.coverage
     .map((x) => [x.name, x.status, x.file, x.reason].join(' · '))
     .join('\n\n');
