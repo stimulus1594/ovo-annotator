@@ -89,6 +89,12 @@ export const ranges = (d) =>
       action: 'guide',
       targets: e.targets?.length ? e.targets : [e.parent],
       modes: e.modes?.length ? e.modes : e.cue ? [e.cue.type] : ['text', 'voice'],
+      preferred: e.preferred || (e.cue ? '文字＋' + modalities[e.cue.type] : '文字'),
+      frame: e.cue ? e.end : null,
+      displayEnd: e.cue ? e.until : null,
+      voiceText: e.voiceText || '',
+      textOnlyReason: e.textOnlyReason,
+      cueRating: e.cueRating,
       cue: e.cue,
       correction: e.correction,
       needsDialogue: e.needsDialogue || false,
@@ -208,7 +214,10 @@ export function flowProblems(d) {
       problem(null, '检查指导窗口的起止时间');
     if (
       r.action === 'guide' &&
-      (!(r.targets?.length && r.modes?.length) ||
+      (!Array.isArray(r.targets) ||
+        (!r.targets.length && r.promptDraft !== true) ||
+        !Array.isArray(r.modes) ||
+        !r.modes.length ||
         r.targets.some((x) => !ids.has(x)) ||
         r.modes.some((x) => !Object.hasOwn(modalities, x)))
     )
@@ -217,9 +226,23 @@ export function flowProblems(d) {
       r.action === 'guide' &&
       r.modes?.some((x) => ['point', 'arrow', 'box'].includes(x)) &&
       !r.area &&
+      r.promptDraft !== true &&
       !r.cue
     )
       problem(null, '视觉指导需要目标区域或图示');
+    if (r.cue && r.frame != null && (!range(r.frame) || r.frame < r.start || r.frame >= r.end))
+      problem(null, '定位帧超出提示窗口');
+    if (
+      r.displayEnd != null &&
+      (!range(r.displayEnd) || r.displayEnd <= (r.frame ?? r.start) || r.displayEnd > r.end)
+    )
+      problem(null, '图示撤下时间超出提示窗口');
+    if (
+      ['voiceText', 'preferred', 'direction', 'textOnlyReason', 'correction', 'reason', 'stopWhen'].some(
+        (k) => r[k] != null && typeof r[k] !== 'string'
+      )
+    )
+      problem(null, '提示文字格式错误');
     if (
       r.area &&
       (!Array.isArray(r.area) ||

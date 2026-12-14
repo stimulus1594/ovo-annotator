@@ -1,7 +1,10 @@
+import { guideList, guideEditor, newOrExisting } from './guide-editor.mjs';
+import { guideRows, promptIssues, reviewedGuide, promptLabel, modeLabel } from './guidance.mjs';
 import { leaves, baseRule } from './requirements.mjs';
 import { categories, kinds, order, time, uid, round, validCue, issues, between } from './core.mjs';
 import { $, icon, click, bind, esc, opts, notify } from './ui.mjs';
-import { flowProblems, eventsAt } from './behavior.mjs';
+import { flowProblems, eventsAt, phaseNames, stateAt } from './behavior.mjs';
+import { visualFrames } from './visual-track.mjs';
 import { changeEventKind, hasTypeDataLoss } from './editor-state.mjs';
 
 const side = $('side');
@@ -22,17 +25,22 @@ const placeholders = {
 const choices = Object.entries(kinds);
 
 export function sidebar(S, media, commit, onDraftChange) {
-  let filter = 'all',
+  let guides = false,
+    promptEditor = null,
+    visiblePrompts = [],
+    filter = 'all',
     query = '',
     status = '',
     tools = false,
     scroll = 0,
     before = '',
-    active = '';
+    active = '',
+    keyTime = 0;
   const events = () => S.doc.events;
   const dirty = () => !!S.edit && before !== JSON.stringify(S.edit);
   function leave(force = false) {
     if (!force && dirty() && !confirm('放弃尚未保存的编辑？')) return false;
+    if (S.edit?.kind === 'guide') media.stopGuide();
     S.edit = null;
     media.draw(null);
     return true;
@@ -47,12 +55,15 @@ export function sidebar(S, media, commit, onDraftChange) {
       hit.find((e) => e.kind === 'qa') ||
       hit.find((e) => e.kind === 'fine') ||
       hit[0];
-    const id = selected?.id || '';
+    const currentHint = visiblePrompts.find((w) => w.start <= t && t < w.end);
+    const id = guides
+      ? currentHint?.id || ''
+      : selected?.id || (filter === 'all' && currentHint ? 'prompt:' + currentHint.id : '');
     if (active === id && !force) return;
     active = id;
     const list = $('list');
     for (const row of list.querySelectorAll('.item')) {
-      const current = row.dataset.id === id;
+      const current = (guides ? row.dataset.guideId : row.dataset.id) === id;
       row.classList.toggle('current', current);
       if (current && S.followTree) {
         const pane = list.getBoundingClientRect(),
@@ -63,14 +74,18 @@ export function sidebar(S, media, commit, onDraftChange) {
     }
   }
   function list() {
+    if (S.edit?.kind === 'guide') media.stopGuide();
     S.edit = null;
     media.draw(null);
+    const prompts = (visiblePrompts = guideRows(S.doc)),
+      unreviewed = prompts.filter((w) => !reviewedGuide(S.doc, w) || promptIssues(w).length);
     const count = (k) => events().filter((e) => k === 'all' || k === e.kind).length;
     const tabs = [['all', '全部'], ...choices.filter(([k]) => k !== 'issue' || count(k))];
     if (!tabs.some(([k]) => k === filter)) filter = 'all';
-    side.innerHTML = `<div class="head"><h2>标注列表</h2><span class="count">${events().length}</span><div class="flex"></div>
+    side.innerHTML = `<div class="head"><h2>标注列表</h2><span class="count">${guides ? prompts.length : events().length + prompts.length}</span><div class="flex"></div>
       <button id="search" class="mini" title="搜索与筛选" aria-label="搜索与筛选">${icon('search')}</button>
       <button id="filter" class="mini" title="按审核状态筛选" aria-label="按审核状态筛选">${icon('filter')}</button></div>
+      <div class="guideBar"><button id="guideMode" aria-pressed="${guides}" title="独立标注正常操作和纠错提示">${icon('locate', 16)}多模态提示 <b>${prompts.length}</b>${unreviewed.length ? '<small>' + unreviewed.length + ' 待审</small>' : ''}</button><button id="addGuide" title="按 M 标注当前时段的提示" aria-label="新增多模态提示">${icon('plus', 16)}提示</button></div>
       <div id="filtertools" ${tools ? '' : 'hidden'}><input id="query" placeholder="搜索动作或证据" value="${esc(query)}">
       <select aria-label="审核状态" id="status">${opts(
         [
@@ -80,11 +95,29 @@ export function sidebar(S, media, commit, onDraftChange) {
         ],
         status
       )}</select></div>
-      <div class="filters">${tabs.map(([k, label]) => `<button data-tab="${k}" class="${k === filter ? 'selected' : ''}">${label}</button>`).join('')}</div>
+      <div class="filters">${tabs.map(([k, label]) => `<button data-tab="${k}" class="${!guides && k === filter ? 'selected' : ''}">${label}</button>`).join('')}</div>
       <div id="list"></div>
       <div class="foot"><button id="new" class="primary">${icon('plus')}新增标注</button><button id="report" class="danger">${icon('flag', 16)}操作报错</button></div>`;
     function show() {
-      const rows = order(events()).filter(
+      if (guides) {
+        $('list').innerHTML = guideList(S.doc, query, status);
+        bind($('list'), '[data-guide-id]', (el) => editGuide(el.dataset.guideId));
+        active = null;
+        $('list').scrollTop = scroll;
+        timeChange(media.now(), true);
+        return;
+      }
+      const hints = prompts.map((w) => ({
+        id: 'prompt:' + w.id,
+        kind: 'guide',
+        start: w.start,
+        end: w.end,
+        label: promptLabel(w),
+        evidence: modeLabel(w),
+        correction: w.voiceText,
+        reviewed: reviewedGuide(S.doc, w) && !promptIssues(w).length,
+      }));
+      const rows = order([...events(), ...hints]).filter(
         (e) =>
           (filter === 'all' || e.kind === filter) &&
           (!status || e.reviewed === (status === 'done')) &&
@@ -94,19 +127,30 @@ export function sidebar(S, media, commit, onDraftChange) {
         rows
           .map(
             (e) => `<button class="item ${e.kind}" data-id="${esc(e.id)}" title="${esc(e.evidence)}">
-        <span class="chip">${kinds[e.kind]}</span>
-        <span class="flex"><strong>${esc(e.label)}</strong><time>${time(e.start)} – ${time(e.end)}</time></span>
+        <span class="chip">${e.kind === 'guide' ? '提示' : kinds[e.kind]}</span>
+        <span class="flex"><strong>${esc(e.label)}</strong><time>${time(e.start)} – ${time(e.end)}</time>${e.kind === 'guide' ? '<small class="combinedModes">' + esc(e.evidence) + '</small>' : ''}</span>
         <span class="chev ${e.reviewed ? 'verified' : ''}" aria-label="${e.reviewed ? '已确认' : '待复核'}">${icon(e.reviewed ? 'check' : 'chev', 16)}</span></button>`
           )
           .join('') ||
         `<div class="empty">${icon('mark', 26)}<p>${events().length ? '没有匹配的标注' : '按 I 和 O 选好时段，再新增标注'}</p></div>`;
-      bind($('list'), '[data-id]', (b) => select(b.dataset.id));
+      bind($('list'), '[data-id]', (b) =>
+        b.dataset.id.startsWith('prompt:') ? editGuide(b.dataset.id.slice(7)) : select(b.dataset.id)
+      );
       active = null;
       $('list').scrollTop = scroll;
       timeChange(media.now());
     }
     show();
+    click('guideMode', () => {
+      guides = !guides;
+      filter = 'all';
+      scroll = 0;
+      query = status = '';
+      list();
+    });
+    click('addGuide', () => editGuide());
     bind(side, '[data-tab]', (el) => {
+      guides = false;
       scroll = 0;
       filter = el.dataset.tab;
       list();
@@ -136,9 +180,26 @@ export function sidebar(S, media, commit, onDraftChange) {
       scroll = 0;
       show();
     };
-    click('new', () => add(filter === 'all' ? (count('coarse') ? 'fine' : 'coarse') : filter));
+    if (guides) $('new').innerHTML = icon('plus') + '新增提示';
+    click('new', () =>
+      guides ? editGuide() : add(filter === 'all' ? (count('coarse') ? 'fine' : 'coarse') : filter)
+    );
     click('report', () => add('error'));
     media.timeline();
+  }
+  function editGuide(id) {
+    if (!leave()) return;
+    const e = newOrExisting(S, media, id);
+    if ($('list')) scroll = $('list').scrollTop;
+    guides = true;
+    query = status = '';
+    S.edit = e;
+    before = JSON.stringify(e);
+    media.pause();
+    promptEditor = guideEditor({ S, media, leave, list, commit, onChange: onDraftChange, selectVisual });
+    media.timeline();
+    media.seek(e.cue ? e.frame : e.start);
+    if (innerWidth <= 880) side.scrollIntoView({ block: 'nearest' });
   }
   function setType(e, kind) {
     changeEventKind(e, kind);
@@ -153,6 +214,7 @@ export function sidebar(S, media, commit, onDraftChange) {
         events().find((x) => x.kind === 'coarse' && x.start <= e.start && x.end >= e.end)?.id || '';
   }
   function start(e) {
+    guides = false;
     if ($('list')) scroll = $('list').scrollTop;
     S.edit = e;
     before = JSON.stringify(e);
@@ -166,6 +228,104 @@ export function sidebar(S, media, commit, onDraftChange) {
     if (!e || !leave()) return;
     start(structuredClone(e));
     media.seek(e.kind === 'error' ? e.end : e.start);
+  }
+  function selectVisual(id, at) {
+    if (S.edit?.kind === 'visual' && S.edit.id === id) return focusKey(at);
+    const w = S.doc.windows?.find((row) => row.id === id && row.action === 'guide');
+    if (!w || !leave()) return;
+    keyTime = at;
+    start(structuredClone({ ...w, kind: 'visual', cueTrack: visualFrames(w) }));
+    media.seek(at);
+  }
+  function focusKey(at) {
+    const w = S.edit;
+    if (!between(at, w.start, w.end) || at === w.end) return notify('请选择指导窗口内的时间');
+    keyTime = at;
+    media.draw(null);
+    media.seek(at);
+    visualEditor();
+  }
+  function changeKey(cue, remove = false) {
+    const w = S.edit;
+    w.cueTrack = w.cueTrack.filter((row) => row.time !== keyTime);
+    if (!remove) w.cueTrack.push({ time: keyTime, cue });
+    w.cueTrack.sort((a, b) => a.time - b.time);
+    w.visualReviewed = false;
+    visualEditor();
+    media.timeline();
+  }
+  function saveVisual(reviewed) {
+    if (media.isDrawing()) return notify('请先完成画面标记或退出绘制');
+    const { kind, ...w } = structuredClone(S.edit);
+    const first = w.cueTrack.find((row) => row.cue);
+    if (reviewed && !first) return notify('没有可复核的视觉提示');
+    if (!first) delete w.cueTrack;
+    w.cue = first?.cue;
+    w.frame = first?.time ?? null;
+    w.visualReviewed = reviewed;
+    const previous = S.doc.windows.find((row) => row.id === w.id);
+    const changed = JSON.stringify(w.cueTrack || []) !== JSON.stringify(visualFrames(previous));
+    if (!first || changed) delete w.displayEnd;
+    if (!changed && !previous.cueTrack?.length) delete w.cueTrack;
+    const types = visualFrames(w).flatMap((row) => (row.cue ? [row.cue.type] : []));
+    w.modes = [...new Set([...(w.modes || []).filter((m) => m === 'text' || m === 'voice'), ...types])];
+    if (!w.modes.length) w.modes = ['text'];
+    if (w.cue?.type !== previous?.cue?.type || !w.preferred || !first)
+      w.preferred = modeLabel(w).replaceAll(' + ', '＋');
+    if (changed) {
+      delete w.area;
+      delete w.cueRating;
+    }
+    if (!w.cue) delete w.direction;
+    const next = S.doc.windows.map((row) => (row.id === w.id ? w : row));
+    const problem = flowProblems({ ...S.doc, windows: next })[0];
+    if (problem) return notify(problem.msg);
+    leave(true);
+    commit((doc) => {
+      doc.windows = next;
+      const rev = doc.astra?.reviews?.['guidance:' + w.id];
+      if (changed && rev && rev.status !== '需修订') rev.status = '待审';
+      if (doc.astra)
+        (doc.astra.history ??= []).push({
+          time: new Date().toISOString(),
+          author: doc.author,
+          key: 'visual:' + w.id,
+          status: reviewed ? '已复核' : '待复核',
+          note: '视觉关键帧',
+        });
+    });
+    if (first) selectVisual(w.id, keyTime);
+  }
+  function visualEditor() {
+    const w = S.edit;
+    const row = w.cueTrack.find((r) => r.time === keyTime);
+    const label = (cue) => ({ point: '点', box: '矩形框', arrow: '箭头' })[cue?.type] || '不可见';
+    side.innerHTML = `<div class="head"><button class="mini" id="back" aria-label="返回列表">${icon('back')}</button><h2>编辑标注</h2><span class="meta">${w.visualReviewed ? '已复核' : '待复核'}</span></div>
+      <div class="editor"><h3>视觉提示</h3><button id="backToGuide">编辑多模态提示</button><p>${esc(w.correction || '')}</p>
+      <div class="row"><label class="flex">关键帧（秒）<input id="keyTime" type="number" step=".001" min="${w.start}" max="${w.end}" value="${keyTime}"></label><button id="usePlayhead" class="mini" title="使用播放位置" aria-label="使用播放位置">${icon('locate')}</button></div>
+      <div class="minirow"><button id="drawVisualPoint">${icon('dot', 15)}标点</button><button id="drawVisualBox">${icon('locate', 15)}画框</button><button id="hideVisualKey">不可见</button>${row ? `<button id="removeVisualKey" class="mini" title="删除关键帧" aria-label="删除关键帧">${icon('trash', 15)}</button>` : ''}</div>
+      <div class="visualKeys">${w.cueTrack.map((key) => `<button data-key="${key.time}" aria-pressed="${key.time === keyTime}"><span>${time(key.time)}</span><span>${label(key.cue)}</span></button>`).join('')}</div></div>
+      <div class="foot"><button id="saveVisual">保存草稿</button><button class="primary" id="reviewVisual">${icon('check')}确认复核</button></div>`;
+    click('back', () => {
+      if (leave()) list();
+    });
+    click('backToGuide', () => editGuide(w.id));
+    $('keyTime').onchange = (ev) => focusKey(round(ev.target.valueAsNumber));
+    click('usePlayhead', () => focusKey(media.now()));
+    bind(side, '[data-key]', (el) => focusKey(+el.dataset.key));
+    click('drawVisualPoint', () => media.draw('point', keyTime));
+    click('drawVisualBox', () => media.draw('box', keyTime));
+    click('hideVisualKey', () => {
+      media.draw(null);
+      changeKey(null);
+    });
+    if (row)
+      click('removeVisualKey', () => {
+        media.draw(null);
+        changeKey(null, true);
+      });
+    click('saveVisual', () => saveVisual(false));
+    click('reviewVisual', () => saveVisual(true));
   }
   function add(kind) {
     if (!leave()) return;
@@ -195,6 +355,7 @@ export function sidebar(S, media, commit, onDraftChange) {
   }
   function mark(i) {
     const t = media.now();
+    if (S.edit?.kind === 'visual') return focusKey(t);
     if (S.edit) {
       const el = $(i ? 'end' : 'start');
       el.value = t;
@@ -206,6 +367,7 @@ export function sidebar(S, media, commit, onDraftChange) {
     media.range();
   }
   function editor() {
+    if (S.edit.kind === 'visual') return visualEditor();
     const e = S.edit,
       old = events().find((v) => v.id === e.id),
       k = e.kind;
@@ -223,7 +385,7 @@ export function sidebar(S, media, commit, onDraftChange) {
     ) => `<label>${title}<div class="field"><input id="${key}" type="number" step="0.001" min="0" max="${S.doc.video.duration}" value="${e[key]}">
       <button class="mini" data-stamp="${key}" title="使用当前播放时间" aria-label="将${title}设为当前时间">${icon('in', 15)}</button></div></label>`;
     const link = `<label>${fine ? '所属阶段' : qa ? '问答后接续的动作（可选）' : '目标细动作'}<select id="parent">${opts([['', '暂未关联'], ...parents.map((v) => [v.id, v.label + ' · ' + v.start + 's'])], e.parent)}</select></label>`;
-    side.innerHTML = `<div class="head"><button class="mini" id="back" aria-label="返回列表">${icon('back')}</button><h2>${old ? '编辑标注' : '新增标注'}</h2><span class="meta">${esc(e.source)} · 审核：${e.reviewed ? '已确认' : '待复核'}</span></div>
+    side.innerHTML = `<div class="head"><button class="mini" id="back" aria-label="返回列表">${icon('back')}</button><h2>${old ? '编辑标注' : '新增标注'}</h2><span class="meta">${esc(e.source)} · 审核 · ${e.reviewed ? '已确认' : '待复核'}</span></div>
       <div class="editor">
         <div class="modes">${choices.map(([key, title]) => `<button data-kind="${key}" class="${key} ${key === k ? 'active' : ''}">${title}</button>`).join('')}</div>
         <div class="row">${stamp('start', '开始（秒）') + stamp('end', '结束（秒）')}</div>
@@ -241,7 +403,7 @@ export function sidebar(S, media, commit, onDraftChange) {
               )}</select></label>`
             : ''
         }
-        ${fine ? `<p class="footnote">动作结果与标注审核是两种状态。结果在动作结束后生效，左侧行为树显示当前播放时刻的状态；手动状态记录可覆盖同一时刻的结果。${e.parts?.length ? '此动作包含多个片段，请在“编辑行为树 → 状态记录”中记录核验结果。' : ''}</p><button id="resultAt">查看动作结束时状态</button>` : ''}
+        ${fine ? `<p class="footnote">动作结果与标注审核是两种状态。结果在动作结束后生效，左侧圆点显示当前播放时刻的动作状态。手动记录可覆盖同一时刻的结果。${e.parts?.length ? '此动作包含多个片段，请在“编辑行为树 → 状态记录”中记录核验结果。' : ''}</p><button id="resultAt">查看动作结束时状态</button>` : ''}
         ${
           error
             ? `<label>错误类别<select id="category">${opts(
@@ -304,11 +466,17 @@ export function sidebar(S, media, commit, onDraftChange) {
         ${e.sourceIds?.length ? `<p class="footnote">原始事件 #${esc(e.sourceIds.join('、#'))} · 原片偏移 +${S.doc.video.offset} s</p>` : ''}
       </div>
       <div class="foot">${old ? `<button id="remove" class="mini" title="删除标注" aria-label="删除标注">${icon('trash')}</button>` : ''}<button id="save">${e.reviewed ? '改为待复核' : '保存草稿'}</button><button class="primary" id="confirm">${icon('check')}确认标注</button></div>`;
-    if (fine) click('resultAt', () => {
-      if (!between(e.end, 0, S.doc.video.duration)) return notify('请先填写有效的结束时间');
-      media.seek(e.end);
-      onDraftChange();
-    });
+    if (fine)
+      click('resultAt', () => {
+        if (!between(e.end, 0, S.doc.video.duration)) return notify('请先填写有效的结束时间');
+        media.seek(e.end);
+        onDraftChange();
+        const preview = { ...S.doc, events: [...S.doc.events.filter((x) => x.id !== e.id), e] };
+        const phase = stateAt(preview, e.end, S.showHistory).phase.get(e.id);
+        notify(
+          '结束时动作状态 · ' + phaseNames[phase] + '　审核 · ' + (e.reviewed ? '已确认' : '待复核')
+        );
+      });
     for (const key of [
       'label',
       'criterion',
@@ -345,7 +513,8 @@ export function sidebar(S, media, commit, onDraftChange) {
       if (
         hasTypeDataLoss(e, b.dataset.kind) &&
         !confirm('切换类型会清除不适用于新类型的完成标准、前置、状态记录或提示内容，继续吗？')
-      ) return;
+      )
+        return;
       setType(e, b.dataset.kind);
       media.draw(null);
       editor();
@@ -386,13 +555,7 @@ export function sidebar(S, media, commit, onDraftChange) {
         $('viewer').scrollIntoView({ block: 'nearest' });
       });
       click('speak', () => {
-        if (!e.correction?.trim()) return notify('请填写提示语');
-        if (!window.speechSynthesis) return notify('浏览器未提供语音合成');
-        const msg = new SpeechSynthesisUtterance(e.correction);
-        msg.lang = 'zh-CN';
-        msg.onerror = () => notify('语音不可用，请检查本机中文语音');
-        speechSynthesis.cancel();
-        speechSynthesis.speak(msg);
+        media.speak(e.correction);
       });
     }
     click('back', () => {
@@ -469,6 +632,7 @@ export function sidebar(S, media, commit, onDraftChange) {
     });
   }
   function reset() {
+    guides = false;
     scroll = 0;
     filter = 'all';
     status = '';
@@ -480,18 +644,23 @@ export function sidebar(S, media, commit, onDraftChange) {
     reset,
     list,
     select,
+    editGuide,
+    selectVisual,
     add,
     leave,
     dirty,
     mark,
     timeChange,
     drawn(c) {
-      S.edit.cue = {
+      if (S.edit?.kind === 'guide') return promptEditor.drawn(c);
+      const cue = {
         ...c,
         color: '#e5483f',
         ...(c.type === 'point' ? { radius: 0.016 } : { width: 5 }),
         ...(c.type === 'arrow' ? { role: 'movement' } : {}),
       };
+      if (S.edit.kind === 'visual') return changeKey(cue);
+      S.edit.cue = cue;
       delete S.edit.cueRating;
       redraw();
     },

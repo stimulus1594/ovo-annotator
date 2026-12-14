@@ -25,20 +25,43 @@ export class NodeDrafts {
   clear() {
     this.#drafts.clear();
   }
+  get ids() {
+    return Array.from(this.#drafts.keys());
+  }
   get dirty() {
     return this.#drafts.size > 0;
   }
 }
 
 const typeFields = [
-  'criterion', 'gates', 'versions', 'requirement', 'from', 'needsDialogue', 'optional',
-  'changes', 'parts', 'result', 'skipWindow', 'targets', 'modes', 'promptId',
-  'sourceIds', 'recoveryIds', 'cue', 'category', 'until', 'correction', 'textOnlyReason', 'cueRating',
+  'criterion',
+  'gates',
+  'versions',
+  'requirement',
+  'from',
+  'needsDialogue',
+  'optional',
+  'changes',
+  'parts',
+  'result',
+  'skipWindow',
+  'targets',
+  'modes',
+  'promptId',
+  'sourceIds',
+  'recoveryIds',
+  'cue',
+  'category',
+  'until',
+  'correction',
+  'textOnlyReason',
+  'cueRating',
 ];
 const actionKind = (kind) => kind === 'fine' || kind === 'coarse';
 export function discardedTypeFields(event, kind) {
   return typeFields.filter(
-    (key) => !(key === 'sourceIds' || (key === 'criterion' && actionKind(event.kind) && actionKind(kind)))
+    (key) =>
+      !(key === 'sourceIds' || (key === 'criterion' && actionKind(event.kind) && actionKind(kind)))
   );
 }
 export function hasTypeDataLoss(event, kind) {

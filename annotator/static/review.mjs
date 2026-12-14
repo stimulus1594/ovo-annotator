@@ -1,6 +1,6 @@
 import { gaps } from './progress.mjs';
 import { $, esc, click, icon, modal, bind, opts, notify, download } from './ui.mjs';
-import { uid, round, issues } from './core.mjs';
+import { uid, round, issues, missingCriterion } from './core.mjs';
 import {
   stateAt,
   dependencyGraph,
@@ -73,7 +73,7 @@ export function reviewPanel(S, media, side, commit, openCase) {
     return true;
   }
   window.addEventListener('beforeunload', (e) => {
-    if (!$('dialog').open || !$('dialog').classList.contains('lab')) return;
+    if (!$('dialog').open || !$('labBody')) return;
     capture();
     if (drafts.dirty) {
       e.preventDefault();
@@ -124,6 +124,7 @@ export function reviewPanel(S, media, side, commit, openCase) {
       if (!discardDrafts()) e.preventDefault();
     };
     bind($('dialog'), '[data-lab]', (el) => {
+      if (el.dataset.lab === tab) return;
       logicFocus = null;
       tab = el.dataset.lab;
       paint();
@@ -185,6 +186,26 @@ export function reviewPanel(S, media, side, commit, openCase) {
     capture();
     captureNode = null;
     const body = $('labBody');
+    const pending = $('pendingNodes');
+    if (pending) pending.remove();
+    const updatePending = () => {
+      capture();
+      const label = $('pendingNodes');
+      if (label) {
+        label.textContent = drafts.dirty ? '未保存节点 · ' + drafts.ids.join('、') : '';
+        label.hidden = !drafts.dirty;
+      }
+    };
+    const label = document.createElement('small');
+    label.id = 'pendingNodes';
+    label.className = 'warn';
+    body.before(label);
+    body.oninput = updatePending;
+    body.onchange = updatePending;
+    body.onclick = (ev) => {
+      if (ev.target.closest('#addClause,[data-minus]')) updatePending();
+    };
+
     $('dialog')
       .querySelectorAll('[data-lab]')
       .forEach((el) => el.classList.toggle('on', el.dataset.lab === tab));
@@ -193,6 +214,7 @@ export function reviewPanel(S, media, side, commit, openCase) {
     ({ tree, graph, change, outside, window: windows, source, demo, evaluate: online, eval: online })[
       tab
     ](body);
+    updatePending();
     bind($('dialog'), '[data-at]', (b) => go(+b.dataset.at));
     bind(body, '[data-edit]', (b) => {
       if (!closePanel()) return;
@@ -285,9 +307,10 @@ export function reviewPanel(S, media, side, commit, openCase) {
      <button data-goto="change">查看与记录状态变化</button>`
         : '<p>阶段内所有非备选步骤都完成且结果仍有效，才记为阶段完成。请按完成标准核对画面。</p>'
     }
-    <p class="footnote">切换节点或回看时间点会保留本窗口的编辑。请逐个点击“保存节点”；关闭窗口前会提醒未保存的修改。</p>
+    <p class="footnote">切换节点、时间点或页签会保留本窗口的草稿。请逐个点击“保存节点”。关闭窗口前会提醒未保存的修改。</p>
     <button class="primary" id="storeGates">保存节点</button></section></div>`;
     bind(body, '[data-focus]', (b) => {
+      if (b.dataset.focus === selected) return;
       selected = b.dataset.focus;
       paint();
     });
@@ -353,7 +376,8 @@ export function reviewPanel(S, media, side, commit, openCase) {
     click('storeGates', () =>
       save((next) => {
         const v = byId(next, e.id);
-        if (!$('standard').value.trim()) throw Error('请先写完成标准');
+        v.criterion = $('standard').value.trim();
+        if (missingCriterion(v)) throw Error('请先写完成标准');
         if ($('sourceRefs')) {
           const ids = $('sourceRefs')
             .value.trim()
@@ -369,7 +393,6 @@ export function reviewPanel(S, media, side, commit, openCase) {
         }
         Object.assign(v, {
           from: $('available').valueAsNumber,
-          criterion: $('standard').value.trim(),
           needsDialogue: $('fromSpeech').checked,
           reviewed: false,
         });
@@ -830,9 +853,7 @@ export function reviewPanel(S, media, side, commit, openCase) {
   function online(body) {
     const d = doc(),
       n = ranges(d).filter((x) => x.action === 'guide').length;
-    const missing = d.events.filter(
-      (x) => ['coarse', 'fine'].includes(x.kind) && !x.criterion?.trim()
-    ).length;
+    const missing = d.events.filter(missingCriterion).length;
     body.innerHTML = `<div class="panel"><div class="row"><h3 class="flex">${esc(d.video.title)}　${n} 个候选指导窗口</h3><button data-goto="window">编辑窗口</button></div>
     <p>规则仿真只验证评分器。真实模型请导出评测配置，使用包内 online.py 逐拍回放，再导入输出文件。配置由评测端保管，禁止整份发给模型。</p>
     <small>${missing ? '有 ' + missing + ' 个节点未写完成标准。' : ''}${d.events.some((e) => !e.reviewed) || issues(d).length ? '当前为未审稿，读数仅供调试。' : '请核查任务覆盖后再用于正式评价。'}</small>

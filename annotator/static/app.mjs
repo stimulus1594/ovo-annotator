@@ -18,7 +18,9 @@ import * as db from './storage.mjs';
 import { reviewPanel } from './review.mjs';
 import { dependencyGraph } from './behavior.mjs';
 import { liveTree } from './live-tree.mjs';
+import { guideRows } from './guidance.mjs';
 import { dataset } from './dataset.mjs';
+import { predicting, showPrediction, startPrediction } from './prediction.mjs';
 import { invalidateReview } from './progress.mjs';
 
 document.querySelectorAll('[data-i]').forEach((el) => (el.outerHTML = icon(el.dataset.i)));
@@ -29,13 +31,13 @@ const S = { doc: null, edit: null, range: [], showHistory: true, followTree: tru
 let config = {},
   videos = [],
   url = '',
-  working = false,
   failed = false,
   tree,
   collection;
 const media = player(S, {
   mute: () => collection?.mute(),
   select: (id) => side.select(id),
+  guide: (id) => side.editGuide(id),
   selectVisual: (id, time) => side.selectVisual(id, time),
   drawn: (c) => side.drawn(c),
   time: (t) => {
@@ -60,15 +62,10 @@ collection = dataset({
   openVideo,
   switchDoc,
   hasDraft: () => hasDraft(),
-  working: () => working,
+  working: predicting,
   failed: () => failed,
   config: () => config,
   source: () => url,
-  setWorking(value) {
-    working = value;
-    $('auto').disabled = value;
-    $('auto').querySelector('span').textContent = value ? '正在预标…' : 'GPT-6.3 预标';
-  },
 });
 const close = () => dlg.close();
 const video = () => S.doc.video;
@@ -304,11 +301,16 @@ click('export', () => {
     pending = doc.events.filter((e) => !e.reviewed).length;
   const report = collection.active() ? collection.report() : null;
   const state =
-    !notes.length && pending === 0 && (!report || report.key === 'done') ? 'reviewed' : 'draft';
+    !notes.length &&
+    pending === 0 &&
+    !guideRows(doc).some((w) => w.promptDraft) &&
+    (!report || report.key === 'done')
+      ? 'reviewed'
+      : 'draft';
   modal(
     '导出标注',
     `<div class="panel"><h3>${esc(video().title)} · ${esc(doc.author)}</h3>
-    <p>${doc.events.length} 条标注，${notes.length} 项需修正，${pending} 条待复核。将以${state === 'draft' ? '草稿' : '已审核'}状态导出。</p></div>
+    <p>${doc.events.length} 条操作标注，${guideRows(doc).length} 条多模态提示，${notes.length} 项需修正，${pending} 条待复核。将以${state === 'draft' ? '草稿' : '已审核'}状态导出。</p></div>
     <p>JSONL 每行一个视频，包含来源、起止秒数、层级关系、纠正提示、坐标和审核状态。视频文件单独保留。</p>
     <div class="row"><button id="json" class="flex">下载 JSON</button><button class="primary flex" id="jsonl">${icon('download')}下载 JSONL</button></div>
     ${
@@ -358,7 +360,8 @@ click('markIn', () => side.mark(0));
 click('markOut', () => side.mark(1));
 
 function auto() {
-  if (!S.doc || hasDraft() || working) return;
+  if (predicting()) return showPrediction();
+  if (!S.doc || hasDraft() || collection.busy()) return;
   media.pause();
   if (collection.active()) return collection.auto();
   if (config.offline) {
@@ -392,8 +395,8 @@ function auto() {
       end = round($('aiEnd').valueAsNumber),
       goal = $('aiGoal').value.trim();
     const status = $('aiStatus'),
-      button = $('generate'),
-      target = S.doc;
+      target = S.doc,
+      rev = target.revision;
     if (
       !goal ||
       !between(start, 0, duration) ||
@@ -404,43 +407,40 @@ function auto() {
       status.textContent = '请填写目标，选择视频内不超过 60 秒的时段。';
       return;
     }
-    working = true;
-    $('auto').disabled = button.disabled = true;
-    $('auto').querySelector('span').textContent = '正在预标…';
+    const job = startPrediction({
+      start,
+      end,
+      title: target.video.title,
+      kind: '画面预标',
+      stream: config.predictionProgress,
+    });
     try {
       const frames = await sample(
         url,
         start,
         end,
-        (i, n) => (status.textContent = `提取画面 ${i} / ${n}`)
+        (i, n) => job.report('本地抽帧', i + ' / ' + n + ' 帧'),
+        60,
+        job.signal
       );
-      status.textContent = '正在分析 ' + frames.length + ' 帧，关闭窗口后仍会继续。';
-      const reply = await fetch('/api/predict', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ goal, start, end, frames }),
-      });
-      const { events, ...run } = await reply.json();
-      if (!reply.ok) throw Error(run.error || '推理失败');
+      const { events, ...run } = await job.predict({ goal, start, end, frames });
       const name = db.unique(
         target.video.id,
         'GPT-6.3 · ' + new Date().toLocaleTimeString('zh-CN', { hour12: false })
       );
       const doc = readDoc({ ...blank(target.video, name), goal, events, run }, target.video);
       db.persist(doc);
-      if (dlg.open && dlg.contains(button) && target === S.doc) {
+      if (job.visible() && target === S.doc && rev === target.revision && !side.dirty()) {
         close();
         switchDoc(doc);
         media.seek(start);
       }
+      if (job.visible()) close();
       notify('已另存 ' + events.length + ' 条候选至「' + name + '」');
     } catch (e) {
-      status.textContent = e.message;
-      notify(e.message);
+      job.fail(e);
     } finally {
-      working = false;
-      $('auto').disabled = button.disabled = false;
-      $('auto').querySelector('span').textContent = 'GPT-6.3 预标';
+      job.finish();
     }
   });
 }
@@ -463,7 +463,7 @@ function evaluation() {
   modal(
     '质检与评测',
     `<div class="panel"><h3>当前稿 · ${esc(doc.author)}</h3>
-    <p>${doc.events.length} 条标注，${flags.length} 项需修正，${pending.length} 条待复核。${!flags.length && !pending.length && (!collection.active() || collection.report().key === 'done') ? '已通过本稿检查。' : '未完成审核，导出时保留草稿状态。'}</p>
+    <p>${doc.events.length} 条操作标注，${guideRows(doc).length} 条多模态提示，${flags.length} 项需修正，${pending.length} 条待复核。${!flags.length && !pending.length && !guideRows(doc).some((w) => w.promptDraft) && (!collection.active() || collection.report().key === 'done') ? '已通过本稿检查。' : '未完成审核，导出时保留草稿状态。'}</p>
     ${
       collection.active()
         ? '<p>案例缺项　' +
@@ -563,6 +563,7 @@ click('help', () => {
     <div><h3>细标 · 一个可独立核验的结果</h3><p>用“动词＋对象”命名，写明结果并关联阶段。例如抽出电池，以电池离开仓口为证。同一目标的反复尝试合并，可并行动作允许重叠。抽帧猜测必须回看原视频。</p></div>
     <div><h3>同屏核对行为树</h3><p>左侧任务树跟随播放时间，点击节点可定位并编辑，切到“依赖图”可检查 AND 和 OR。编辑中可以回看其他步骤，未保存的修改会保留在右侧。点“跟随”暂停自动滚动，再点一次返回当前步骤。</p></div>
     <div><h3>行为树与状态</h3><p>点“编辑行为树”设置完成标准与前置。每个条件组内任选一个，所有组都要满足。动作结束后默认待核验，有视觉证据再记完成。结果失效时记录原因，恢复后在同一步追加完成证据。</p></div>
+    <div><h3>多模态提示</h3><p>在右侧打开多模态提示，或点时间轴的提示轨。I、O 选时段，按 M 新建。可组合文字、语音和画面标记，单独设置定位帧与撤下时间。语音台词可单写，留空时使用指导语。试听仅用本机中文语音。无需先标错误。</p></div>
     <div><h3>操作报错</h3><p>关联目标细动作，写纠正语。在错误结束帧点部件、拖动箭头或框选区域，设提示结束时间并回放。箭头可用于定位或表示运动方向。位置不明时写原因，仅保留文字。静态标记不追踪物体。</p></div>
     <div><h3>在线评测</h3><p>先标提醒和等待窗口。主测隐藏导师对话，历史组仅开放已结束对话。规则自检只演示评分逻辑，外部模型分数需导入逐拍轨迹。未审案例仅作练习。</p></div>
     <div><h3>问答与疑问</h3><p>问答记原话、预期答复与后续动作。遮挡、音画缺失或判断争议请记为“疑问”，补证后再确认。显卡样片只保留用户提问声，GoPro 样片无声。</p></div>
@@ -597,6 +598,11 @@ document.addEventListener('keydown', (e) => {
     media.seek($('player').currentTime + (k === 'arrowleft' ? -1 : 1) * (e.shiftKey ? 5 : 1 / 30));
     return;
   }
+  if (k === 'm') {
+    e.preventDefault();
+    side.editGuide();
+    return;
+  }
   const keys = {
     ' ': 'play',
     arrowleft: 'prev',
@@ -612,7 +618,7 @@ document.addEventListener('keydown', (e) => {
   }
 });
 window.addEventListener('beforeunload', (e) => {
-  if (side.dirty() || failed || working || collection.busy()) {
+  if (side.dirty() || failed || predicting() || collection.busy()) {
     e.preventDefault();
     e.returnValue = '';
   }
