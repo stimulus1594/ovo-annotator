@@ -22,8 +22,12 @@ test('example scopes, source ids and fresh immutable copies', () => {
   assert.equal(error(d).end + d.video.offset, 179.587);
   assert.deepEqual(error(d).sourceIds, [101]);
   d.events[0].evidence = '';
-  assert.deepEqual(issues(gpu()), []);
-  assert.deepEqual(issues(example('gopro')), []);
+  for (const id of ['gpu', 'gopro']) {
+    const source = example(id);
+    assert.deepEqual(issues(source), source.events
+      .filter((e) => ['coarse', 'fine'].includes(e.kind))
+      .map((e) => ({ id: e.id, msg: '补充可观察的完成标准' })));
+  }
 });
 
 test('a duplicate prediction is a false positive, a wrong label is not a semantic hit', () => {
@@ -78,6 +82,8 @@ test('error category, prompt frame, placement and direction are evaluated separa
 test('quality checks cover evidence, links, bounds, rationale, unresolved reports and bad overlays', () => {
   const d = gpu(),
     e = error(d);
+  for (const action of d.events.filter((e) => ['coarse', 'fine'].includes(e.kind)))
+    action.criterion = '测试完成标准';
   e.cueRating = 'misleading';
   assert.equal(ratings(d).misleading, 1);
   assert.equal(issues(d).length, 1);

@@ -21,6 +21,7 @@ import {
 import { evaluateOnline, simulate, job } from './online.mjs';
 
 import { renderDiagram, focusDiagram, gateMeaning } from './diagram.mjs';
+import { NodeDrafts } from './editor-state.mjs';
 
 const tabs = {
   tree: '任务树',
@@ -56,6 +57,29 @@ const inputList = (values, checked, key) =>
     .join('');
 
 export function reviewPanel(S, media, side, commit, openCase) {
+  const drafts = new NodeDrafts();
+  let captureNode = null;
+  const capture = () => captureNode?.();
+  function discardDrafts() {
+    capture();
+    if (drafts.dirty && !confirm('行为树有尚未保存的节点编辑，放弃这些修改？')) return false;
+    captureNode = null;
+    drafts.clear();
+    return true;
+  }
+  function closePanel() {
+    if (!discardDrafts()) return false;
+    $('dialog').close();
+    return true;
+  }
+  window.addEventListener('beforeunload', (e) => {
+    if (!$('dialog').open || !$('dialog').classList.contains('lab')) return;
+    capture();
+    if (drafts.dirty) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
   let tab,
     selected,
     t,
@@ -76,6 +100,8 @@ export function reviewPanel(S, media, side, commit, openCase) {
     if (!S.doc || !side.leave()) return;
     side.list();
     media.pause();
+    captureNode = null;
+    drafts.clear();
     logicFocus = null;
     fitGraph = false;
     tab = which;
@@ -93,6 +119,10 @@ export function reviewPanel(S, media, side, commit, openCase) {
       true
     );
     $('dialog').classList.add('lab');
+    click('dismiss', closePanel);
+    $('dialog').oncancel = (e) => {
+      if (!discardDrafts()) e.preventDefault();
+    };
     bind($('dialog'), '[data-lab]', (el) => {
       logicFocus = null;
       tab = el.dataset.lab;
@@ -102,13 +132,17 @@ export function reviewPanel(S, media, side, commit, openCase) {
   };
   click('tree', () => open('tree'));
   click('online', () => open('eval'));
-  function save(fn) {
+  function save(fn, savedNode = null) {
     try {
       const next = structuredClone(doc());
       fn(next);
       const errors = flowProblems(next);
       if (errors.length) return notify(errors[0].msg);
       commit((d) => Object.assign(d, next));
+      if (savedNode) {
+        captureNode = null;
+        drafts.delete(savedNode);
+      }
       report = trace = null;
       paint();
       notify('已保存到「' + doc().author + '」');
@@ -143,11 +177,13 @@ export function reviewPanel(S, media, side, commit, openCase) {
       paint();
     };
     click('goFrame', () => {
-      $('dialog').close();
+      if (!closePanel()) return;
       media.seek(t);
     });
   }
   function paint() {
+    capture();
+    captureNode = null;
     const body = $('labBody');
     $('dialog')
       .querySelectorAll('[data-lab]')
@@ -159,7 +195,7 @@ export function reviewPanel(S, media, side, commit, openCase) {
     ](body);
     bind($('dialog'), '[data-at]', (b) => go(+b.dataset.at));
     bind(body, '[data-edit]', (b) => {
-      $('dialog').close();
+      if (!closePanel()) return;
       side.select(b.dataset.edit);
     });
     bind(body, '[data-goto]', (b) => {
@@ -195,6 +231,7 @@ export function reviewPanel(S, media, side, commit, openCase) {
     }
     const e = byId(d, selected) || nodes[0] || stagesOf(d)[0];
     selected = e.id;
+    const draft = drafts.get(e);
     const graph = dependencyGraph(d, t);
     const logic = logicState(graph, s);
     const connectors = (x) =>
@@ -248,6 +285,7 @@ export function reviewPanel(S, media, side, commit, openCase) {
      <button data-goto="change">查看与记录状态变化</button>`
         : '<p>阶段内所有非备选步骤都完成且结果仍有效，才记为阶段完成。请按完成标准核对画面。</p>'
     }
+    <p class="footnote">切换节点或回看时间点会保留本窗口的编辑。请逐个点击“保存节点”；关闭窗口前会提醒未保存的修改。</p>
     <button class="primary" id="storeGates">保存节点</button></section></div>`;
     bind(body, '[data-focus]', (b) => {
       selected = b.dataset.focus;
@@ -265,7 +303,21 @@ export function reviewPanel(S, media, side, commit, openCase) {
       pane.scrollTop =
         branch.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientHeight / 2;
     }
-    let groups = structuredClone(e.gates || []);
+    let groups = structuredClone(draft.groups);
+    $('standard').value = draft.standard;
+    $('available').value = draft.available;
+    if ($('sourceRefs')) $('sourceRefs').value = draft.sourceRefs;
+    $('fromSpeech').checked = draft.fromSpeech;
+    if ($('optional')) $('optional').checked = draft.optional;
+    captureNode = () =>
+      drafts.set(e, {
+        standard: $('standard').value,
+        available: $('available').value,
+        sourceRefs: $('sourceRefs')?.value ?? draft.sourceRefs,
+        fromSpeech: $('fromSpeech').checked,
+        optional: $('optional')?.checked ?? draft.optional,
+        groups,
+      });
     function renderGroups() {
       $('clauses').innerHTML = groups
         .map(
@@ -322,7 +374,7 @@ export function reviewPanel(S, media, side, commit, openCase) {
           reviewed: false,
         });
         if (e.kind === 'fine') Object.assign(v, { gates: groups, optional: $('optional').checked });
-      })
+      }, e.id)
     );
   }
   function graph(body) {
@@ -770,7 +822,7 @@ export function reviewPanel(S, media, side, commit, openCase) {
       paint();
     });
     click('caseAt', async () => {
-      $('dialog').close();
+      if (!closePanel()) return;
       await openCase(id, at);
       open('tree');
     });

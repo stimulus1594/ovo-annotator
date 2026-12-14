@@ -222,6 +222,8 @@ export function issues(doc) {
   for (const e of doc.events) {
     const parent = byId.get(e.parent);
     if (!e.label.trim() || !e.evidence.trim()) flag(e, '补充名称和可观察证据');
+    if (['coarse', 'fine'].includes(e.kind) && !e.criterion?.trim())
+      flag(e, '补充可观察的完成标准');
     if (
       !(
         between(e.start, 0, doc.video.duration) &&

@@ -2,6 +2,7 @@ import { leaves, baseRule } from './requirements.mjs';
 import { categories, kinds, order, time, uid, round, validCue, issues, between } from './core.mjs';
 import { $, icon, click, bind, esc, opts, notify } from './ui.mjs';
 import { flowProblems, eventsAt } from './behavior.mjs';
+import { changeEventKind, hasTypeDataLoss } from './editor-state.mjs';
 
 const side = $('side');
 const kindLabels = {
@@ -140,29 +141,7 @@ export function sidebar(S, media, commit, onDraftChange) {
     media.timeline();
   }
   function setType(e, kind) {
-    e.kind = kind;
-    e.parent = '';
-    for (const key of [
-      'criterion',
-      'gates',
-      'versions',
-      'requirement',
-      'from',
-      'needsDialogue',
-      'optional',
-      'changes',
-      'parts',
-      'result',
-      'skipWindow',
-      'targets',
-      'modes',
-      'promptId',
-      'sourceIds',
-      'recoveryIds',
-    ])
-      delete e[key];
-    for (const k of ['cue', 'category', 'until', 'correction', 'textOnlyReason', 'cueRating'])
-      delete e[k];
+    changeEventKind(e, kind);
     if (kind === 'error') {
       e.category = '其他';
       e.until = Math.min(S.doc.video.duration, round(e.end + 2));
@@ -244,12 +223,12 @@ export function sidebar(S, media, commit, onDraftChange) {
     ) => `<label>${title}<div class="field"><input id="${key}" type="number" step="0.001" min="0" max="${S.doc.video.duration}" value="${e[key]}">
       <button class="mini" data-stamp="${key}" title="使用当前播放时间" aria-label="将${title}设为当前时间">${icon('in', 15)}</button></div></label>`;
     const link = `<label>${fine ? '所属阶段' : qa ? '问答后接续的动作（可选）' : '目标细动作'}<select id="parent">${opts([['', '暂未关联'], ...parents.map((v) => [v.id, v.label + ' · ' + v.start + 's'])], e.parent)}</select></label>`;
-    side.innerHTML = `<div class="head"><button class="mini" id="back" aria-label="返回列表">${icon('back')}</button><h2>${old ? '编辑标注' : '新增标注'}</h2><span class="meta">${esc(e.source)} · ${e.reviewed ? '已确认' : '待复核'}</span></div>
+    side.innerHTML = `<div class="head"><button class="mini" id="back" aria-label="返回列表">${icon('back')}</button><h2>${old ? '编辑标注' : '新增标注'}</h2><span class="meta">${esc(e.source)} · 审核：${e.reviewed ? '已确认' : '待复核'}</span></div>
       <div class="editor">
         <div class="modes">${choices.map(([key, title]) => `<button data-kind="${key}" class="${key} ${key === k ? 'active' : ''}">${title}</button>`).join('')}</div>
         <div class="row">${stamp('start', '开始（秒）') + stamp('end', '结束（秒）')}</div>
         <label>${kindLabels[k]}<input id="label" maxlength="160" placeholder="${placeholders[k]}" value="${esc(e.label)}"></label>
-        ${fine || k === 'coarse' ? `<label>完成标准<input id="criterion" maxlength="300" placeholder="什么结果出现才算完成？" value="${esc(e.criterion)}"></label>` : ''}
+        ${fine || k === 'coarse' ? `<label>完成标准（确认前必填）<input id="criterion" maxlength="300" placeholder="什么结果出现才算完成？" value="${esc(e.criterion)}"></label>` : ''}
         ${
           fine && !e.parts?.length
             ? `<label>动作结束时的结果<select id="result">${opts(
@@ -262,6 +241,7 @@ export function sidebar(S, media, commit, onDraftChange) {
               )}</select></label>`
             : ''
         }
+        ${fine ? `<p class="footnote">动作结果与标注审核是两种状态。结果在动作结束后生效，左侧行为树显示当前播放时刻的状态；手动状态记录可覆盖同一时刻的结果。${e.parts?.length ? '此动作包含多个片段，请在“编辑行为树 → 状态记录”中记录核验结果。' : ''}</p><button id="resultAt">查看动作结束时状态</button>` : ''}
         ${
           error
             ? `<label>错误类别<select id="category">${opts(
@@ -320,10 +300,15 @@ export function sidebar(S, media, commit, onDraftChange) {
         </div>`
             : ''
         }
-        <p class="footnote">${k === 'issue' ? '写明结论后点确认，未解决的疑问会阻止验收。' : '保存后保持待复核。对照画面核实内容和时间后，可直接确认。'}</p>
+        <p class="footnote">${k === 'issue' ? '写明结论后点确认，未解决的疑问会阻止验收。' : '“确认标注”表示已复核内容，不会自动把动作记为完成。保存草稿（或改为待复核）会保存当前修改并取消审核确认。'}</p>
         ${e.sourceIds?.length ? `<p class="footnote">原始事件 #${esc(e.sourceIds.join('、#'))} · 原片偏移 +${S.doc.video.offset} s</p>` : ''}
       </div>
-      <div class="foot">${old ? `<button id="remove" class="mini" title="删除标注" aria-label="删除标注">${icon('trash')}</button>` : ''}<button id="save">保存草稿</button><button class="primary" id="confirm">${icon('check')}确认标注</button></div>`;
+      <div class="foot">${old ? `<button id="remove" class="mini" title="删除标注" aria-label="删除标注">${icon('trash')}</button>` : ''}<button id="save">${e.reviewed ? '改为待复核' : '保存草稿'}</button><button class="primary" id="confirm">${icon('check')}确认标注</button></div>`;
+    if (fine) click('resultAt', () => {
+      if (!between(e.end, 0, S.doc.video.duration)) return notify('请先填写有效的结束时间');
+      media.seek(e.end);
+      onDraftChange();
+    });
     for (const key of [
       'label',
       'criterion',
@@ -357,7 +342,10 @@ export function sidebar(S, media, commit, onDraftChange) {
     });
     bind(side, '[data-kind]', (b) => {
       if (b.dataset.kind === k) return;
-      if ((e.cue || e.correction) && !confirm('切换类型会清除当前纠正或问答内容，继续吗？')) return;
+      if (
+        hasTypeDataLoss(e, b.dataset.kind) &&
+        !confirm('切换类型会清除不适用于新类型的完成标准、前置、状态记录或提示内容，继续吗？')
+      ) return;
       setType(e, b.dataset.kind);
       media.draw(null);
       editor();

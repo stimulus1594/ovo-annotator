@@ -40,6 +40,7 @@ FILES = (
     "media.mjs",
     "storage.mjs",
     "side.mjs",
+    "editor-state.mjs",
     "ui.mjs",
     "style.css",
     "index.html",
@@ -59,14 +60,14 @@ def b64(data):
 
 def portable_html():
     # Resolve the same ES modules via a local import map. No build dependency on npm.
-    text = (STATIC / "index.html").read_text()
+    text = (STATIC / "index.html").read_text(encoding="utf-8")
     text = text.replace(
         '"logo.svg"',
         '"data:image/svg+xml;base64,' + b64((STATIC / "logo.svg").read_bytes()) + '"',
     )
     text = text.replace(
         '<link rel="stylesheet" href="style.css" />',
-        "<style>" + (STATIC / "style.css").read_text() + "</style>",
+        "<style>" + (STATIC / "style.css").read_text(encoding="utf-8") + "</style>",
     )
     csp = "default-src 'none'; media-src blob:; img-src data: blob:; connect-src 'none'; style-src 'unsafe-inline'; script-src data: 'unsafe-inline'"
     text = text.replace(
@@ -76,7 +77,7 @@ def portable_html():
     imports = {}
     for name in FILES:
         if name.endswith(".mjs"):
-            code = (STATIC / name).read_text().replace("from './", "from 'ovo/")
+            code = (STATIC / name).read_text(encoding="utf-8").replace("from './", "from 'ovo/")
             imports["ovo/" + name] = "data:text/javascript;base64," + b64(code.encode())
     payload = {
         "config": {
@@ -85,7 +86,7 @@ def portable_html():
             "samples": list(MEDIA),
         },
         "trials": {
-            i: json.loads((STATIC / f"trial-{i}.json").read_text())
+            i: json.loads((STATIC / f"trial-{i}.json").read_text(encoding="utf-8"))
             for i in ("gpu", "gopro")
         },
         "media": {i: b64(file.read_bytes()) for i, file in MEDIA.items()},
@@ -148,11 +149,11 @@ def stage(temp):
         raw = file.read_bytes()
         digest = hashlib.sha256(raw).hexdigest()
         if name in ("gpu", "gopro"):
-            expected = json.loads((web / f"trial-{name}.json").read_text())[
+            expected = json.loads((web / f"trial-{name}.json").read_text(encoding="utf-8"))[
                 "mediaSHA256"
             ]
         else:
-            expected = digest if digest in (web / "cases.mjs").read_text() else ""
+            expected = digest if digest in (web / "cases.mjs").read_text(encoding="utf-8") else ""
         if digest != expected:
             raise ValueError(f"Sample mismatch: {name}")
         (web / f"{name}.mp4").write_bytes(raw)
@@ -293,7 +294,7 @@ def main():
         for name in ("online.py", "online-guide.md"):
             shutil.copyfile(SOURCE / name, adapter / name)
         (release / "使用说明.txt").write_text(
-            (SOURCE / "instructions.txt").read_text(), encoding="utf-8-sig"
+            (SOURCE / "instructions.txt").read_text(encoding="utf-8"), encoding="utf-8-sig"
         )
         compile_all(temp, release)
         archive(release, f"OVO-{VERSION}-Windows-Mac-Linux.zip")
