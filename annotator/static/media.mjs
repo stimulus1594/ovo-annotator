@@ -1,5 +1,6 @@
 import { round, time, order, validCue } from './core.mjs';
 import { $, icon, click, bind, esc, notify } from './ui.mjs';
+import { visualAt, visualFrames } from './visual-track.mjs';
 
 const v = $('player'),
   plot = $('plot'),
@@ -150,23 +151,25 @@ export function player(S, callbacks) {
     const toggle = textOnly ? '显示图示' : '仅看文字';
     if ($('toggleCue').textContent !== toggle) $('toggleCue').textContent = toggle;
     const active = (e) => e.kind === 'error' && t >= e.end && (t < e.until || t === e.end);
+    const window = draft?.kind === 'visual'
+      ? draft
+      : S.doc.windows?.find((w) => w.action === 'guide' && t >= w.start && t < w.end);
     const e =
       draft?.kind === 'error'
         ? active(draft)
           ? draft
           : null
-        : S.doc.events.find(active) ||
-          S.doc.windows?.find((w) => w.action === 'guide' && t >= w.start && t < w.end);
+        : draft?.kind === 'visual' ? draft : S.doc.events.find(active) || window;
     const msg = drawing
       ? drawing === 'box'
         ? '拖动框选可操作区域'
         : drawing === 'arrow'
           ? '在画面上拖动，松开确定箭头方向'
           : '点击画面中的目标部件'
-      : e?.correction;
+      : e && (e !== window || (t >= window.start && t < window.end)) ? e.correction : '';
     if ($('hint').textContent !== (msg || '')) $('hint').textContent = msg || '';
     $('hint').hidden = !msg;
-    const cue = e?.frame != null && t < e.frame ? null : e?.cue;
+    const cue = e === window ? visualAt(window, t) : e?.cue;
     const key = [textOnly, e?.id, JSON.stringify(cue), svg.clientWidth, svg.clientHeight].join(':');
     if (svg.dataset.key !== key) {
       svg.dataset.key = key;
@@ -195,13 +198,13 @@ export function player(S, callbacks) {
     tick();
     reveal();
   }
-  function draw(mode) {
+  function draw(mode, at = S.edit?.end) {
     drawing = mode;
     origin = null;
     $('cancelDraw').hidden = !mode;
     svg.classList.toggle('drawing', !!mode);
     svg.dataset.key = '';
-    if (mode) seek(S.edit.end);
+    if (mode) seek(at);
     overlay();
   }
   const point = (e) => ({
@@ -235,7 +238,9 @@ export function player(S, callbacks) {
     const c = shape(e);
     origin = null;
     if (!validCue(c)) {
-      notify('请拖动出有效的箭头或矩形');
+      notify(drawing === 'box' ? '请拖动出有效的矩形框' : '请画出有效的提示');
+      svg.dataset.key = '';
+      overlay();
       return;
     }
     draw(null);
@@ -356,6 +361,7 @@ export function player(S, callbacks) {
       ['fine', 'action', '细标'],
       ['error', 'flag', '报错'],
       ['qa', 'qa', '问答'],
+      ['visual', 'locate', '视觉'],
     ];
     if (rows.some((e) => e.kind === 'issue')) lanes.push(['issue', 'mark', '疑问']);
     $('lanes').innerHTML =
@@ -363,6 +369,20 @@ export function player(S, callbacks) {
       lanes.map(([kind, ic, name]) => `<div class="lane ${kind}">${icon(ic, 15)}${name}</div>`).join('');
     $('bars').innerHTML = lanes
       .map(([kind]) => {
+        if (kind === 'visual') {
+          const marks = (S.doc.windows || []).flatMap((w) => {
+            const frames = visualFrames(S.edit?.kind === 'visual' && S.edit.id === w.id ? S.edit : w);
+            return frames.map(({ time: at, cue }) => {
+              const label = (cue?.type === 'point' ? '点' : cue?.type === 'arrow' ? '箭头' : cue ? '矩形框' : '不可见') +
+                ' · ' + time(at) + ' · ' + (w.visualReviewed ? '已复核' : '待复核');
+              return `<button class="visualMark ${cue ? '' : 'off'} ${S.edit?.kind === 'visual' && S.edit.id === w.id ? 'sel' : ''}" data-visual="${esc(w.id)}" data-key-time="${at}" style="left:${pct(at, duration())}" title="${label}" aria-label="${label}"></button>`;
+            });
+          });
+          const errors = rows.filter((e) => e.kind === 'error' && e.cue).map((e) =>
+            `<button class="visualMark manual" data-block="${esc(e.id)}" style="left:${pct(e.end, duration())}" title="${esc(e.label)} · ${time(e.end)}" aria-label="${esc(e.label)}"></button>`
+          );
+          return `<div class="lane">${marks.concat(errors).join('')}</div>`;
+        }
         const ends = [];
         const bars = order(rows.filter((e) => e.kind === kind)).map((e) => {
           let level = ends.findIndex((x) => x <= e.start);
@@ -379,6 +399,7 @@ export function player(S, callbacks) {
       })
       .join('');
     bind($('bars'), '[data-block]', (el) => callbacks.select(el.dataset.block));
+    bind($('bars'), '[data-visual]', (el) => callbacks.selectVisual(el.dataset.visual, +el.dataset.keyTime));
     ruler();
     range();
     tick();

@@ -20,7 +20,7 @@ const isTask = (e) => e?.kind === 'fine' || e?.kind === 'coarse';
 
 // Only the tree preview sees unsaved form values. The scoring and export documents stay untouched.
 function previewDoc(doc, edit) {
-  if (!edit) return doc;
+  if (!edit || edit.kind === 'visual') return doc;
   const old = byId(doc, edit.id);
   if (
     old &&
@@ -200,7 +200,8 @@ export function liveTree(S, media, side, openPanel) {
       const refs = model.logic.get(e.id) || [];
       return `${refs.map((g) => gateButton(g, gates.get(g.id))).join('')}
         <button class="liveStep ${flags(e)}" data-live-event="${esc(e.id)}" title="${name(e)}　${e.start}–${e.end} 秒">
-        <span class="liveDot ${phaseOf(e)}"></span><span class="liveLabel">${name(e)}</span>${stateTag(phaseOf(e))}</button>
+        <span class="liveDot ${phaseOf(e)}"></span><span class="liveLabel">${name(e)}</span>
+        <span class="status${e.reviewed ? ' status-reviewed' : ''}">${e.reviewed ? '已复核' : '待复核'}</span></button>
         ${(model.links.get(e.id) || [])
           .map(
             (
@@ -314,9 +315,8 @@ export function liveTree(S, media, side, openPanel) {
     if (liveEvent) {
       const e = model.index.get(liveEvent);
       pin = null;
-      if (side.dirty() || draft?.id === e.id) {
+      if (S.edit?.id === e.id) {
         media.seek(e.kind === 'error' ? e.end : e.start);
-        if (side.dirty() && e.id !== draft.id) notify('已定位画面，右侧保留未保存的编辑');
         tick(media.now(), true);
       } else side.select(e.id);
     } else if (liveGate) {

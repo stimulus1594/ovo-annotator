@@ -63,7 +63,9 @@ events 每条为可观察证据 V001 等。frame_pts_s 只能引用输入帧时�
 changes 仅给有证据的 F 状态，active 进行中、done 完成、pending 待核、invalid 曾完成后失效、unknown 未知。每条必须有依据。
 deviations 标注实际偏差及重试等，错误必须关联 F，未观察到恢复则 recovered_at_s 为 null。
 guidance 按时间连续分段，不重叠。四种决策 GUIDE、WAIT、STOP、UNKNOWN。GUIDE 需有效 F 目标、指导语、模态与证据。
-纯语言 geometry 和 acceptable_region 用空数组。estimated 帧不得猜坐标。缺证据标 UNKNOWN，绝不按助手回答推定。"""
+modalities 只允许语音、文字、点、框。每条窗口只用一种视觉形态，框用左上和右下坐标。
+visual_track 逐条记录窗口内提供的采样帧时间和该帧实际位置，按时间升序，不得复制上一帧位置代替观察。目标遮挡、离开画面或镜头切换时以空 geometry 标记不可见，避免跨段插值。geometry 和 frame_pts_s 是首个可见关键帧的定位和时间。
+纯语言 geometry、visual_track 和 acceptable_region 用空数组。estimated 帧不得猜坐标。缺证据标 UNKNOWN，绝不按助手回答推定。"""
 )
 
 reference = fields(
@@ -142,10 +144,11 @@ reference = fields(
             start_evidence=many(),
             end_evidence=many(),
             text=TEXT,
-            modalities=many(options("语音", "文字", "点", "箭头", "框")),
+            modalities=many(options("语音", "文字", "点", "框")),
             preferred=TEXT,
             frame_pts_s=WHEN,
             geometry=many(NUM),
+            visual_track=many(fields(time_s=NUM, geometry=many(NUM))),
             acceptable_region=many(NUM),
             stop_when=TEXT,
             truncated={"type": "boolean"},

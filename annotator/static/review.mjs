@@ -1,6 +1,6 @@
 import { gaps } from './progress.mjs';
 import { $, esc, click, icon, modal, bind, opts, notify, download } from './ui.mjs';
-import { uid, round, issues } from './core.mjs';
+import { uid, round, issues, missingCriterion } from './core.mjs';
 import {
   stateAt,
   dependencyGraph,
@@ -65,7 +65,20 @@ export function reviewPanel(S, media, side, commit, openCase) {
     frame = 0,
     report = null,
     trace = null,
-    alignment = {};
+    alignment = {},
+    readNode,
+    nodeBaseline;
+  const dialog = $('dialog');
+  const leaveNode = () =>
+    !readNode || JSON.stringify(readNode()) === nodeBaseline || confirm('放弃当前节点未保存的修改？');
+  const close = () => {
+    if (!leaveNode()) return false;
+    dialog.close();
+    return true;
+  };
+  dialog.addEventListener('cancel', (e) => {
+    if (dialog.classList.contains('lab') && !leaveNode()) e.preventDefault();
+  });
   const doc = () => S.doc,
     dur = () => doc().video.duration;
   const current = () => stateAt(doc(), t, S.showHistory);
@@ -92,8 +105,10 @@ export function reviewPanel(S, media, side, commit, openCase) {
      <div id="labTime"></div><div id="labBody"></div>`,
       true
     );
-    $('dialog').classList.add('lab');
+    dialog.classList.add('lab');
+    click('dismiss', close);
     bind($('dialog'), '[data-lab]', (el) => {
+      if (el.dataset.lab === tab || !leaveNode()) return;
       logicFocus = null;
       tab = el.dataset.lab;
       paint();
@@ -120,7 +135,7 @@ export function reviewPanel(S, media, side, commit, openCase) {
     if (!Number.isFinite(time) || time < 0 || time > dur()) return notify('请输入视频范围内的时间');
     t = round(time);
     media.seek(t);
-    paint();
+    paint(readNode?.());
   }
   function timeBar() {
     const a = $('labTime');
@@ -140,14 +155,15 @@ export function reviewPanel(S, media, side, commit, openCase) {
     $('historyMode').onchange = (e) => {
       S.showHistory = e.target.checked;
       media.seek(t);
-      paint();
+      paint(readNode?.());
     };
     click('goFrame', () => {
-      $('dialog').close();
-      media.seek(t);
+      if (close()) media.seek(t);
     });
   }
-  function paint() {
+  function paint(nodeDraft) {
+    readNode = undefined;
+    if (!nodeDraft) nodeBaseline = undefined;
     const body = $('labBody');
     $('dialog')
       .querySelectorAll('[data-lab]')
@@ -156,13 +172,13 @@ export function reviewPanel(S, media, side, commit, openCase) {
     body.innerHTML = '';
     ({ tree, graph, change, outside, window: windows, source, demo, evaluate: online, eval: online })[
       tab
-    ](body);
+    ](body, nodeDraft);
     bind($('dialog'), '[data-at]', (b) => go(+b.dataset.at));
     bind(body, '[data-edit]', (b) => {
-      $('dialog').close();
-      side.select(b.dataset.edit);
+      if (close()) side.select(b.dataset.edit);
     });
     bind(body, '[data-goto]', (b) => {
+      if (!leaveNode()) return;
       logicFocus = null;
       tab = b.dataset.goto;
       paint();
@@ -184,7 +200,7 @@ export function reviewPanel(S, media, side, commit, openCase) {
   function picker() {
     return `<label>步骤<select id="nodePick">${opts(all(), selected)}</select></label>`;
   }
-  function tree(body) {
+  function tree(body, nodeDraft) {
     const d = doc(),
       s = current(),
       nodes = stepsOf(d);
@@ -250,10 +266,12 @@ export function reviewPanel(S, media, side, commit, openCase) {
     }
     <button class="primary" id="storeGates">保存节点</button></section></div>`;
     bind(body, '[data-focus]', (b) => {
+      if (b.dataset.focus === selected || !leaveNode()) return;
       selected = b.dataset.focus;
       paint();
     });
     bind(body, '[data-gate]', (b) => {
+      if (!leaveNode()) return;
       selected = b.dataset.owner;
       logicFocus = b.dataset.gate;
       tab = 'graph';
@@ -265,7 +283,7 @@ export function reviewPanel(S, media, side, commit, openCase) {
       pane.scrollTop =
         branch.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientHeight / 2;
     }
-    let groups = structuredClone(e.gates || []);
+    let groups = nodeDraft?.groups ?? structuredClone(e.gates || []);
     function renderGroups() {
       $('clauses').innerHTML = groups
         .map(
@@ -298,10 +316,19 @@ export function reviewPanel(S, media, side, commit, openCase) {
         renderGroups();
       });
     }
+    const fields = ['standard', 'sourceRefs', 'available', 'fromSpeech', 'optional']
+      .map($)
+      .filter(Boolean);
+    const fieldKey = (el) => el.type === 'checkbox' ? 'checked' : 'value';
+    readNode = () => ({ values: fields.map((el) => el[fieldKey(el)]), groups });
+    if (nodeDraft)
+      fields.forEach((el, i) => (el[fieldKey(el)] = nodeDraft.values[i]));
+    else nodeBaseline = JSON.stringify(readNode());
     click('storeGates', () =>
       save((next) => {
         const v = byId(next, e.id);
-        if (!$('standard').value.trim()) throw Error('请先写完成标准');
+        v.criterion = $('standard').value.trim();
+        if (missingCriterion(v)) throw Error('请先写完成标准');
         if ($('sourceRefs')) {
           const ids = $('sourceRefs')
             .value.trim()
@@ -317,7 +344,6 @@ export function reviewPanel(S, media, side, commit, openCase) {
         }
         Object.assign(v, {
           from: $('available').valueAsNumber,
-          criterion: $('standard').value.trim(),
           needsDialogue: $('fromSpeech').checked,
           reviewed: false,
         });
@@ -778,9 +804,7 @@ export function reviewPanel(S, media, side, commit, openCase) {
   function online(body) {
     const d = doc(),
       n = ranges(d).filter((x) => x.action === 'guide').length;
-    const missing = d.events.filter(
-      (x) => ['coarse', 'fine'].includes(x.kind) && !x.criterion?.trim()
-    ).length;
+    const missing = d.events.filter(missingCriterion).length;
     body.innerHTML = `<div class="panel"><div class="row"><h3 class="flex">${esc(d.video.title)}　${n} 个候选指导窗口</h3><button data-goto="window">编辑窗口</button></div>
     <p>规则仿真只验证评分器。真实模型请导出评测配置，使用包内 online.py 逐拍回放，再导入输出文件。配置由评测端保管，禁止整份发给模型。</p>
     <small>${missing ? '有 ' + missing + ' 个节点未写完成标准。' : ''}${d.events.some((e) => !e.reviewed) || issues(d).length ? '当前为未审稿，读数仅供调试。' : '请核查任务覆盖后再用于正式评价。'}</small>

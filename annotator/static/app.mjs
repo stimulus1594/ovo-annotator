@@ -36,6 +36,7 @@ let config = {},
 const media = player(S, {
   mute: () => collection?.mute(),
   select: (id) => side.select(id),
+  selectVisual: (id, time) => side.selectVisual(id, time),
   drawn: (c) => side.drawn(c),
   time: (t) => {
     side.timeChange(t);
