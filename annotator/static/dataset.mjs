@@ -1,11 +1,11 @@
 import { audit } from './audit.mjs';
 import { $, esc, click, notify, download } from './ui.mjs';
-import { zipEntries, folderEntries, catalog, mapping, waveInfo, makeZip } from './case-files.mjs';
-import { progress, statusNames, coverage, dimensions } from './progress.mjs';
+import { zipEntries, inputSource, sourceFiles, catalog, mapping, waveInfo, makeZip } from './case-files.mjs';
+import { annotationProgress, progress, statusNames, coverage, dimensions, gaps } from './progress.mjs';
 import { inspect } from './media.mjs';
-import { round } from './core.mjs';
+import { round, samples } from './core.mjs';
 import * as db from './storage.mjs';
-import { reviewSheet, autoSheet, speechSheet } from './astra-panel.mjs';
+import { reviewSheet, autoSheet } from './astra-panel.mjs';
 import { exportCase, importCase } from './astra-format.mjs';
 
 const roles = ['user', 'assistant'];
@@ -39,7 +39,7 @@ const wrap =
   };
 
 export function dataset(ctx) {
-  const { S, media, hasDraft, openVideo, switchDoc, side, openPanel } = ctx;
+  const { S, media, hasDraft, openVideo, switchDoc, side } = ctx;
   const work = $('casePanel').parentNode,
     v = $('player'),
     a = $('externalAudio'),
@@ -62,16 +62,38 @@ export function dataset(ctx) {
     }
     return hasDraft();
   };
-  const status = (r) => progress(r.doc, r.errors, r.flat);
+  const reviewStatus = (r) => progress(r.doc, r.errors, r.flat);
+  const status = (r) => S.reviewMode ? reviewStatus(r) : annotationProgress(r.doc, r.errors);
   function panel(open) {
     $('casePanel').hidden = !open;
     work.classList.toggle('withCases', open);
     $('showCases').setAttribute('aria-expanded', String(open));
-    $('showCases').hidden = !rows.length;
-    requestAnimationFrame(() => media.timeline());
+    requestAnimationFrame(() => { if (S.doc) media.timeline(); });
+  }
+  function updateCatalogControls() {
+    const local = !rows.length;
+    $('casePanel').classList.toggle('library', local);
+    $('caseStats').hidden = local;
+    $('casePanel').querySelector('.caseBottom').hidden = local;
+    $('libraryHint').hidden = !local;
+    $('caseSearch').placeholder = local ? '搜索本机视频和示例' : '编号、名称或缺项';
+    if (local) $('restoreCatalog').hidden = !localStorage.getItem('ovo:lastCase');
   }
   function refresh(scroll = false) {
-    if (!rows.length) return;
+    const q = $('caseSearch').value.trim().toLowerCase();
+    if (!rows.length) {
+      const library = ctx.library();
+      $('caseCount').textContent = library.length + ' 个视频';
+      $('caseList').innerHTML = library.map((v, i) => {
+        const kind = Object.hasOwn(samples, v.id) ? '示例' : '本地';
+        if (q && !(kind + ' ' + v.title).toLowerCase().includes(q)) return '';
+        return `<button class="localCase" data-library="${i}" aria-current="${v.id === S.doc?.video.id}"
+            title="${esc(v.title)}"><b>${esc(v.title)}</b><small>${kind} · ${v.duration} 秒</small></button>`;
+      }).join('') || '<p>没有匹配的视频。</p>';
+      const item = $('caseList').querySelector('[aria-current=true]');
+      if (scroll && item) $('caseList').scrollTop = Math.max(0, item.offsetTop - 4);
+      return;
+    }
     const keep = new Set(
       Array.from(
         $('caseList').querySelectorAll('details[open]'),
@@ -80,7 +102,6 @@ export function dataset(ctx) {
     );
     const list = rows.map((r) => ({ r, ...status(r) }));
     $('caseCount').textContent = rows.length + ' 例';
-    const q = $('caseSearch').value.trim().toLowerCase();
     $('caseStats').innerHTML = Object.entries(statusNames)
       .map(
         ([key, label]) =>
@@ -100,7 +121,7 @@ export function dataset(ctx) {
             `<button data-missing="${j}" title="定位缺项 · ${esc(m.label)}">${esc(m.label)}</button>`;
           return `<div class="caseCard is-${key}" data-row="${i}" data-status="${key}" data-current="${r === selected}" title="${esc([r.doc?.author, ...labels].filter(Boolean).join(' · '))}">
     <button data-open aria-label="${esc(r.id + ' ' + r.name + ' ' + label)}" aria-current="${r === selected}"><span class="caseId"><span>${r.id}</span>${label}</span><span class="caseTitle">${esc(r.name)}</span></button>
-    <div class="caseTags">${missing.slice(0, 2).map(tag).join('') || '<span>✓ 核对通过</span>'}
+    <div class="caseTags" ${missing.length ? '' : 'hidden'}>${missing.slice(0, 2).map(tag).join('')}
     ${
       missing.length > 2
         ? `<details ${keep.has(String(i)) ? 'open' : ''}><summary>+${missing.length - 2} 项</summary><div class="moreTags">${missing
@@ -112,7 +133,7 @@ export function dataset(ctx) {
         })
         .join('') || '<p>没有符合条件的条目。</p>';
     const done = list.filter((x) => x.key === 'done').length;
-    $('showCases').querySelector('span').textContent = `案例 ${done}/${rows.length}`;
+    $('showCases').querySelector('span').textContent = `${done}/${rows.length}`;
     $('nextCase').disabled = done === rows.length;
     if (scroll) {
       const el = $('caseList').querySelector('[data-current=true]');
@@ -120,6 +141,7 @@ export function dataset(ctx) {
     }
   }
   function onDoc() {
+    if (!rows.length) return refresh(true);
     if (!selected || S.doc?.video.id !== selected.videoInfo?.id) return;
     selected.doc = S.doc;
     try {
@@ -129,7 +151,95 @@ export function dataset(ctx) {
     refresh();
     sync(true);
   }
+  // Keep navigation separate from ovo:v1 drafts. Switching pages and seeking
+  // never touch an annotation, its review flags, or its revision.
+  const auditLocations = new WeakMap();
+  ctx.rememberAudit = (doc, location) => auditLocations.set(doc, location);
+  const positionKey = (id) => (S.reviewMode ? 'ovo:place:' : 'ovo:annotation-place:') + id;
+  function rememberPlace() {
+    const doc = S.doc;
+    if (!doc || ctx.failed() || (doc.video.astra && doc.video.id !== selected?.videoInfo?.id)) return;
+    const place = {
+      author: doc.author,
+      time: media.now(),
+      track: selected ? track.value : null,
+      rate: $('rate').value,
+      zoom: $('zoom').value,
+      side: side.location(),
+      draft: side.recoveryDraft(),
+      tree: ctx.tree.location(),
+      caseName: selected?.name,
+      mode: $('workModes').querySelector('[aria-pressed=true]')?.dataset.page,
+      audit: auditLocations.get(doc),
+      offset: $('deskBody')?.querySelector('.deskScroll')?.scrollTop,
+    };
+    try {
+      localStorage.setItem(positionKey(doc.video.id), JSON.stringify(place));
+    } catch {
+      if (place.draft) notify('临时草稿未能暂存，请保存或导出后再离开');
+    }
+  }
+  function lastPlace(id) {
+    try {
+      // Fall back to the previous workspace on first open. Never overwrite a
+      // paused review form with an annotation checkpoint.
+      const saved = JSON.parse(localStorage.getItem(positionKey(id)) ||
+        localStorage.getItem((S.reviewMode ? 'ovo:annotation-place:' : 'ovo:place:') + id));
+      if (saved && db.authors(id).includes(saved.author)) return saved;
+    } catch { /* Older installations may only have the case-to-draft mapping. */ }
+    return null;
+  }
+  function resumeAudit() {
+    const location = auditLocations.get(S.doc);
+    audit(ctx, location?.tab, location?.focus, null, location);
+  }
+  function resumePlace(saved) {
+    if (!saved || saved.author !== S.doc.author) return;
+    if (saved.track && selected && Array.from(track.options).some((o) => o.value === saved.track && !o.disabled)) {
+      track.value = saved.track;
+      listen();
+    }
+    if (Array.from($('rate').options).some((o) => o.value === saved.rate)) {
+      $('rate').value = saved.rate;
+      $('rate').onchange();
+    }
+    if (saved.zoom) {
+      $('zoom').value = saved.zoom;
+      $('zoom').dispatchEvent(new Event('input'));
+    }
+    if (typeof saved.audit?.tab === 'string' && typeof saved.audit?.focus === 'string')
+      auditLocations.set(S.doc, saved.audit);
+    if (S.reviewMode && selected && saved.mode === 'audit') resumeAudit();
+    else if (S.reviewMode && selected && saved.mode === 'check') check();
+    else if (saved.side) side.resume(saved.side);
+    if (saved.draft && saved.side) side.recoverDraft(saved.draft, saved.side);
+    if (Number.isFinite(saved.time)) media.seek(saved.time);
+    if (saved.tree) ctx.tree.resume(saved.tree);
+    const body = $('deskBody')?.querySelector('.deskScroll');
+    if (body && Number.isFinite(saved.offset)) body.scrollTop = saved.offset;
+  }
+  window.addEventListener('pagehide', rememberPlace);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && !loading) rememberPlace();
+  });
+  let checkpointTimer;
+  function scheduleCheckpoint() {
+    if (checkpointTimer || loading || !S.doc) return;
+    checkpointTimer = setTimeout(() => {
+      checkpointTimer = null;
+      if (!loading && !v.seeking && v.readyState >= 2) rememberPlace();
+    }, v.paused ? 150 : 1500);
+  }
+  for (const event of ['pause', 'seeked', 'timeupdate', 'ratechange'])
+    v.addEventListener(event, scheduleCheckpoint);
+  work.addEventListener('click', scheduleCheckpoint);
+  work.addEventListener('input', scheduleCheckpoint);
+  $('workModes').addEventListener('click', scheduleCheckpoint);
+
   function attach(r) {
+    rememberPlace();
+    $('resumeCase').hidden = true;
+    work.hidden = false;
     if (!selected && r) preMuted = v.muted;
     for (const [key, verb] of [
       ['prev', '后退'],
@@ -140,7 +250,8 @@ export function dataset(ctx) {
     }
     if (selected && !r) for (const role of roles) delete selected[role + 'Blob'];
     selected = r;
-    track.hidden = $('astraCheck').hidden = $('astraAudit').hidden = !r;
+    track.hidden = !r;
+    $('workModes').hidden = !S.reviewMode || !r;
     if (!r) {
       unloadAudio();
       v.muted = preMuted;
@@ -216,7 +327,7 @@ export function dataset(ctx) {
     track.value = track.value === 'mute' ? (lastMode === 'mute' ? 'video' : lastMode) : 'mute';
     listen();
   }
-  async function loadRow(r) {
+  async function loadRow(r, expected) {
     if (!r.video?.size || r.errors.some((s) => s.includes('重复') || s.includes('路径')))
       throw Error(r.errors.join('，'));
     const blob = await r.video.read('video/mp4');
@@ -252,7 +363,9 @@ export function dataset(ctx) {
         }
       }
       const old = selected;
-      const resume = r.doc?.video.id === info.id ? r.doc.author : null;
+      if (expected && (expected.id !== info.id || !db.authors(info.id).includes(expected.author)))
+        throw Error('素材已更换或原稿件不存在');
+      const resume = expected?.author || (r.doc?.video.id === info.id ? r.doc.author : lastPlace(info.id)?.author);
       r.videoInfo = info;
       let imported;
       if (!db.authors(info.id).length && r.external) {
@@ -265,6 +378,10 @@ export function dataset(ctx) {
       if (blockedDuringLoad()) throw Error('请先保存当前编辑后重试');
       if (imported) db.persist(imported);
       await openVideo(info, resume || imported?.author, src, r);
+      if (selected === r && !side.dirty()) {
+        try { resumePlace(lastPlace(info.id)); }
+        catch { notify('已打开原稿，未能恢复上次的界面位置'); }
+      }
       if (old && old !== r) for (const role of roles) delete old[role + 'Blob'];
     } catch (err) {
       URL.revokeObjectURL(src);
@@ -272,7 +389,7 @@ export function dataset(ctx) {
     }
   }
   const blockedDuringLoad = () => ctx.working() || hasDraft() || ctx.failed();
-  async function choose(r, scroll = true) {
+  async function choose(r, scroll = true, expected) {
     if (!r || blocked()) return false;
     if (r === selected) return true;
     loading = true;
@@ -280,7 +397,7 @@ export function dataset(ctx) {
     $('caseList').setAttribute('aria-busy', 'true');
     $('caseCount').textContent = '读取 ' + r.id + '…';
     try {
-      await loadRow(r);
+      await loadRow(r, expected);
       return true;
     } finally {
       loading = false;
@@ -297,7 +414,7 @@ export function dataset(ctx) {
       r.errors.push('本地稿件异常');
     }
   }
-  async function loadFiles(files) {
+  async function loadFiles(files, expected) {
     if (blocked()) return;
     const cases = await catalog(files);
     if (!cases.length) throw Error('未发现 MP4 或人声、豆包声文件，请选择包含案例子目录的文件夹');
@@ -308,51 +425,151 @@ export function dataset(ctx) {
       r.external = names.some((path) => ('/' + path).endsWith('/' + r.id + '/meta.json'));
     }
     rows = cases;
+    updateCatalogControls();
     filter = '';
     $('caseSearch').value = '';
     panel(true);
     refresh();
-    const last = localStorage.getItem('ovo:lastCase') || db.previous()[0];
-    const first =
-      rows.find((r) => r.video && r.doc?.video.id === last) ||
-      rows.find((r) => r.video && !r.errors.length) ||
-      rows.find((r) => r.video);
-    notify('已识别 ' + rows.length + ' 个案例，正在读取首个可用视频');
-    if (first) await choose(first);
+    const last = expected?.id || localStorage.getItem('ovo:lastCase') || db.previous()[0];
+    const prior = rows.find((r) => r.video && r.doc?.video.id === last);
+    const first = prior || (expected ? rows.find((r) => r.video && r.name === lastPlace(last)?.caseName) :
+      rows.find((r) => r.video && !r.errors.length) || rows.find((r) => r.video));
+    if (expected && !first) throw Error('未找到上次打开的案例');
+    if (!expected) notify('已识别 ' + rows.length + ' 个案例，正在读取视频');
+    return first && choose(first, true, expected);
   }
+  // The review pages share the main player, the current draft and sidebar.
+  ctx.page = (key, options) => {
+    if (!selected || hasDraft() || !side.openPage(key, options)) return null;
+    return $('deskBody');
+  };
+  ctx.jump = jump;
   function jump(m) {
     if (!m || hasDraft()) return;
     if (m.tab === 'media') return notify(m.label + '，补齐素材后请重新选择目录');
-    if (m.tab.startsWith('audit:')) return audit(ctx, m.tab.split(':')[1]);
+    if (!S.reviewMode) {
+      if (m.tab === 'task') return $('task').click();
+      if (m.tab === 'coarse' || m.tab === 'fine') {
+        const parent = m.id && S.doc.events.find((e) => e.id === m.id);
+        if (parent) {
+          S.range = [parent.start, parent.end];
+          media.seek(parent.start);
+        }
+        return side.add(m.tab, m.id);
+      }
+    }
+    if (m.tab.startsWith('audit:')) return audit(ctx, m.tab.split(':')[1], m.id);
     if (m.tab === 'visual') {
       const w = S.doc.windows?.find((w) => w.id === m.id);
       if (w?.visualOnly || w?.cueTrack?.length) return side.selectVisual(w.id);
     }
     if (m.tab === 'guide') return side.editGuide(m.id);
     if (m.tab === 'event') return side.select(m.id);
-    if (['window', 'tree'].includes(m.tab)) return openPanel(m.tab, m.id);
-    if (m.tab === 'speech') return speechSheet(ctx);
-    if (m.tab === 'check') return check();
+    if (m.tab === 'window') {
+      const gap = !m.id && gaps(S.doc)[0];
+      return audit(ctx, 'guidance', m.id, gap ? { gap } : null);
+    }
+    if (m.tab === 'tree') return audit(ctx, 'plan', m.id);
+    if (m.tab === 'new') return side.add(S.doc.events.some((e) => e.kind === 'coarse') ? 'fine' : 'coarse');
+    if (m.tab === 'speech') return audit(ctx, 'dialogue', null, { role: m.label === '豆包转写' ? '豆包' : '用户' });
+    if (m.tab === 'check' || m.tab === 'task') return check(m);
+    if (m.tab === 'evaluate' && m.id && S.doc.events.some((e) => e.id === m.id))
+      return side.select(m.id);
     $(m.tab)?.click();
   }
-  function check() {
-    if (selected && !hasDraft()) reviewSheet(ctx, selected, status(selected), jump);
+  function check(focus) {
+    if (selected) reviewSheet(ctx, selected, status(selected), jump, focus);
   }
-  click('astraCheck', check);
-  click('astraAudit', () => audit(ctx));
-  click('chooseDirectory', () => {
-    if (!blocked()) $('folderInput').click();
+  if (S.reviewMode) click('astraList', () => {
+    if (!hasDraft() && (side.inPage() || S.edit) && side.leave()) side.list();
   });
-  click('chooseZip', () => {
-    if (!blocked()) $('zipInput').click();
+  if (S.reviewMode) click('astraCheck', () => {
+    if (!$('caseGoal')) check();
   });
+  if (S.reviewMode) click('astraAudit', () => {
+    if (!$('auditTabs')) resumeAudit();
+  });
+  // Save the source only after we know it is a usable dataset. An explicit
+  // import replaces the previous source, never the annotations for its videos.
+  async function openDataset(source) {
+    const opened = await loadFiles(await sourceFiles(source));
+    if (!opened) return;
+    try {
+      await db.rememberDataset(source);
+    } catch {
+      notify('无法在本机记住素材。标注仍单独保存，下次请重新选择原 ZIP 或目录。');
+    }
+  }
+  async function pickDataset(kind) {
+    if (blocked()) return;
+    const zip = kind === 'zip';
+    const input = $(zip ? 'zipInput' : 'folderInput');
+    const picker = zip ? window.showOpenFilePicker : window.showDirectoryPicker;
+    if (!picker) return input.click();
+    let handle;
+    try {
+      if (zip) {
+        [handle] = await window.showOpenFilePicker({
+          multiple: false, types: [{ description: 'ZIP', accept: { 'application/zip': ['.zip'] } }],
+        });
+      } else handle = await window.showDirectoryPicker({ mode: 'read' });
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      return input.click();
+    }
+    if (!blocked()) await openDataset({ kind, name: handle.name, handle });
+  }
+  async function restoreDataset(id, author) {
+    if (!id?.startsWith('astra-')) return false;
+    const screen = $('resumeCase'), message = $('resumeInfo'), allow = $('resumeAccess');
+    screen.hidden = false;
+    work.hidden = true;
+    message.textContent = '正在恢复「' + author + '」…';
+    const fallback = (reason) => {
+      message.textContent = reason + '。请用上方按钮重新选择原 ZIP 或目录，已有稿件将按视频内容匹配。';
+    };
+    try {
+      const source = await db.previousDataset();
+      if (!source) {
+        fallback('此版本还没有保存上次的素材入口');
+        return true;
+      }
+      const resume = async () => {
+        const files = await sourceFiles(source);
+        if (S.doc) return;
+        await loadFiles(files, { id, author });
+      };
+      if (source.handle && await source.handle.queryPermission({ mode: 'read' }) !== 'granted') {
+        message.textContent = '继续「' + author + '」需要浏览器允许读取「' + source.name + '」。';
+        allow.hidden = false;
+        allow.onclick = async () => {
+          allow.disabled = true;
+          try {
+            if (await source.handle.requestPermission({ mode: 'read' }) !== 'granted')
+              return fallback('尚未获得素材读取权限');
+            await resume();
+          } catch {
+            fallback('上次的素材无法读取或与稿件不匹配');
+          } finally {
+            allow.disabled = false;
+          }
+        };
+      } else await resume();
+    } catch {
+      fallback('上次的素材无法读取或与稿件不匹配');
+    }
+    return true;
+  }
+  click('chooseDirectory', wrap(() => pickDataset('directory')));
+  click('chooseZip', wrap(() => pickDataset('zip')));
   for (const id of ['folderInput', 'zipInput', 'reviewInput']) {
     $(id).onchange = wrap(async () => {
       const list = Array.from($(id).files);
       $(id).value = '';
       if (!list.length || blocked()) return;
-      const files = id === 'folderInput' ? folderEntries(list) : await zipEntries(list[0]);
-      if (id !== 'reviewInput') return loadFiles(files);
+      if (id !== 'reviewInput')
+        return openDataset(inputSource(id === 'folderInput' ? 'directory' : 'zip', list));
+      const files = await zipEntries(list[0]);
       if (!selected) throw Error('请先打开案例');
       const target = S.doc;
       const d = await importCase(files, target.video, selected.id);
@@ -362,7 +579,23 @@ export function dataset(ctx) {
       notify('已另存 Astra 审核稿，原稿保留');
     });
   }
-  click('showCases', () => panel($('casePanel').hidden));
+  click('showCases', () => {
+    if (work.hidden) {
+      $('resumeCase').scrollIntoView({ block: 'nearest' });
+      return notify('请先恢复素材，或重新选择原目录或 ZIP');
+    }
+    panel($('casePanel').hidden);
+    if (!$('casePanel').hidden) refresh(true);
+  });
+  click('restoreCatalog', wrap(async () => {
+    if (blocked()) return;
+    const source = await db.previousDataset();
+    if (!source) return notify('请重新选择上次的目录或 ZIP');
+    if (source.handle && await source.handle.queryPermission({ mode: 'read' }) !== 'granted' &&
+        await source.handle.requestPermission({ mode: 'read' }) !== 'granted')
+      return notify('请允许读取上次的素材，或重新选择原目录或 ZIP');
+    if (!blocked()) await loadFiles(await sourceFiles(source));
+  }));
   click('hideCases', () => panel(false));
   $('caseSearch').oninput = () => refresh();
   $('caseStats').onclick = (e) => {
@@ -373,8 +606,16 @@ export function dataset(ctx) {
     }
   };
   $('caseList').onclick = wrap(async (e) => {
-    const b = e.target.closest('button'),
-      el = b?.closest('[data-row]');
+    const b = e.target.closest('button');
+    if (!rows.length && b?.dataset.library != null) {
+      const video = ctx.library()[+b.dataset.library];
+      if (!video || S.doc?.video.id === video.id || blocked()) return;
+      const last = lastPlace(video.id);
+      await openVideo(video, last?.author);
+      if (last) resumePlace(last);
+      return;
+    }
+    const el = b?.closest('[data-row]');
     if (!el) return;
     const r = rows[+el.dataset.row],
       m = status(r).missing[+b.dataset.missing];
@@ -405,7 +646,7 @@ export function dataset(ctx) {
         '标注数',
         '已确认',
         '最近保存',
-        ...dimensions.map((x) => x[0]),
+        ...(S.reviewMode ? dimensions.map((x) => x[0]) : []),
       ],
       ...rows.map((r) => {
         const s = status(r);
@@ -418,7 +659,7 @@ export function dataset(ctx) {
           r.doc?.events.length || 0,
           r.doc?.events.filter((e) => e.reviewed).length || 0,
           r.doc?.updatedAt,
-          ...(r.doc
+          ...(!S.reviewMode ? [] : r.doc
             ? coverage(r.doc).map((x) => x.status + ' · ' + x.reason)
             : dimensions.map(() => '未开始')),
         ];
@@ -432,7 +673,7 @@ export function dataset(ctx) {
     if (!selected || hasDraft()) return;
     const r = selected;
     const doc = structuredClone(S.doc);
-    const entries = await exportCase(doc, r.id, status(r), v.src);
+    const entries = await exportCase(doc, r.id, reviewStatus(r), v.src);
     saveZIP(
       r.id + '-Astra.zip',
       makeZip(entries.map(([key, value]) => ['行为树标注_v1/' + r.id + '/' + key, value]))
@@ -541,6 +782,10 @@ export function dataset(ctx) {
     download('仅审核_映射.json', json(mapping(rows.filter((r) => !r.flat))));
   }
   return {
+    updateCatalogControls,
+    overview: () => audit(ctx, 'overview'),
+    restoreDataset,
+    restoreVideo: () => resumePlace(lastPlace(S.doc.video.id)),
     onDoc,
     attach,
     mute,
@@ -552,6 +797,7 @@ export function dataset(ctx) {
     auto: () => autoSheet(ctx, selected),
     active: () => !!selected,
     report: () => status(selected),
+    reviewStatus: () => reviewStatus(selected),
     busy: () => loading,
   };
 }

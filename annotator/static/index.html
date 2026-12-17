@@ -13,10 +13,8 @@
       <h1>视频标注台</h1>
       <span class="saved" id="saved"></span>
       <span class="flex"></span>
-      <button id="tree" class="ghost"><i data-i="group"></i>编辑行为树</button>
-      <button id="online" class="ghost"><i data-i="action"></i>在线评测</button>
       <button id="help" class="ghost"><i data-i="book"></i>标注指南</button>
-      <button id="evaluate" class="ghost"><i data-i="chart"></i>质检与评测</button>
+      <button id="evaluate" hidden class="ghost"><i data-i="chart"></i>标注质检</button>
       <span class="vline"></span>
       <button id="authors" class="ghost">
         <span class="avatar" id="avatar"></span><span id="author"></span><i data-i="down"></i>
@@ -26,10 +24,10 @@
       <div class="topbar">
         <button id="chooseDirectory" class="tint"><i data-i="folder"></i>选择目录</button>
         <button id="chooseZip" title="直接读取已完成.zip，无需解压">打开 ZIP</button>
-        <button id="showCases" hidden aria-expanded="true" title="显示或收起案例列表">
-          <i data-i="panel"></i><span>案例</span>
+        <button id="showCases" aria-controls="casePanel" aria-expanded="true" title="显示或收起案例列表">
+          <i data-i="panel"></i>案例列表<span></span>
         </button>
-        <button id="showTree" class="mini" title="显示行为树" aria-label="显示行为树" hidden>
+        <button id="showTree" class="mini" title="显示行为树与依赖图" aria-label="显示行为树与依赖图" hidden>
           <i data-i="panel"></i>
         </button>
         <button id="videos" class="plain">
@@ -41,19 +39,28 @@
         <span class="vline"></span>
         <button class="ghost" id="upload"><i data-i="upload"></i>导入</button>
         <span class="flex"></span>
+        <nav id="workModes" aria-label="标注工作区" hidden>
+          <button id="astraList" data-page="list" aria-pressed="true" aria-controls="side">标注</button>
+          <button id="astraCheck" data-page="check" aria-pressed="false" aria-controls="side">案例核对</button>
+          <button id="astraAudit" data-page="audit" aria-pressed="false" aria-controls="side">逐项审核</button>
+        </nav>
+        <span class="flex modeSpacer"></span>
         <select id="trackMode" hidden aria-label="试听音轨" title="试听音轨">
           <option value="user">仅人声</option>
           <option value="assistant">仅豆包</option>
           <option value="video">视频原声</option>
           <option value="mute">静音</option>
         </select>
-        <button id="astraCheck" hidden>案例核对</button>
-        <button id="astraAudit" hidden class="tint" title="按八项能力逐条审核与补标">逐条审核</button>
         <button id="auto" class="tint"><i data-i="spark"></i><span>GPT-6.3 预标</span></button>
         <button id="export"><i data-i="download"></i>导出标注</button>
       </div>
-      <div class="work">
-        <section class="card casePanel" id="casePanel" aria-label="案例列表" hidden>
+      <section id="resumeCase" class="card" hidden aria-live="polite">
+        <h2>继续上次标注</h2>
+        <p id="resumeInfo"></p>
+        <button id="resumeAccess" class="primary" hidden>继续访问上次素材</button>
+      </section>
+      <div class="work withCases">
+        <section class="card casePanel" id="casePanel" aria-label="案例列表">
           <div class="caseHead">
             <h2>案例列表 <span id="caseCount"></span></h2>
             <span class="flex"></span>
@@ -66,29 +73,54 @@
             <i data-i="search"></i
             ><input type="search" id="caseSearch" placeholder="编号、名称或缺项" aria-label="查找案例" />
           </div>
+          <div id="libraryHint" hidden>
+            <button id="restoreCatalog" class="tint" hidden>继续上次数据集</button>
+            <small>选目录或打开 ZIP 后，这里会列出整批案例和标注进度。</small>
+          </div>
           <div id="caseList" aria-live="polite"></div>
           <div class="caseBottom">
             <button id="nextCase">下一待办</button><button id="caseReport">导出进度</button>
           </div>
         </section>
-        <section class="card liveTree" id="liveTree" aria-label="同步行为树">
+        <section class="card liveTree" id="liveTree" aria-label="行为树与依赖图">
           <div class="head">
-            <h2>行为树</h2>
-            <span class="flex"></span>
+            <div class="treeModes" role="group" aria-label="切换任务视图">
+              <button id="hierarchyMode" aria-pressed="true" aria-controls="hierarchyPane"><i data-i="hierarchy"></i>行为树</button>
+              <button id="dependencyMode" aria-pressed="false" aria-controls="dependencyPane"><i data-i="graph"></i>依赖图</button>
+            </div>
             <button id="followTree" aria-pressed="true" title="跟随视频定位当前步骤">
               <i data-i="locate"></i>跟随
             </button>
-            <button id="hideTree" class="mini" title="收起行为树" aria-label="收起行为树">
+            <button id="hideTree" class="mini" title="收起行为树与依赖图" aria-label="收起行为树与依赖图">
               <i data-i="panel"></i>
             </button>
           </div>
-          <div class="treeModes" role="group" aria-label="行为树显示方式">
-            <button id="hierarchyMode" aria-pressed="true"><i data-i="hierarchy"></i>任务树</button>
-            <button id="dependencyMode" aria-pressed="false"><i data-i="graph"></i>依赖图</button>
+          <div id="nodeActions" role="group" aria-label="编辑节点">
+            <button id="newNode" aria-label="新建节点" aria-expanded="false"><i data-i="plus"></i>新建</button>
+            <button id="linkNodes" aria-pressed="false" title="先选前置，再选后续步骤或条件组"><i data-i="link"></i>连线</button>
+            <button id="addAnd" data-group="AND" title="选中后续步骤，添加全部都要满足的前置条件" aria-pressed="false">与 AND</button>
+            <button id="addOr" data-group="OR" title="选中后续步骤，添加任选一个即可的前置条件" aria-pressed="false">或 OR</button>
+            <button id="deleteNode" aria-label="删除节点或连线"><i data-i="trash"></i>删除</button>
           </div>
+          <div id="nodeOperation" hidden aria-live="polite"></div>
           <div id="liveGoal"></div>
-          <div id="liveBranches" tabindex="0" aria-label="任务阶段与步骤"></div>
+          <div id="liveBranches">
+            <h2 class="paneTitle"><i data-i="hierarchy"></i>行为树<small id="phaseCount"></small></h2>
+            <div class="paneTitle graphTitle">
+              <h2>依赖图</h2><small id="edgeCount"></small>
+              <div class="canvasTools" role="group" aria-label="依赖图画布">
+                <button id="graphMinus" title="缩小依赖图" aria-label="缩小依赖图"><i data-i="minus"></i></button>
+                <button id="graphScale" title="恢复原始大小">100%</button>
+                <button id="graphPlus" title="放大依赖图" aria-label="放大依赖图"><i data-i="plus"></i></button>
+                <button id="graphArrange" title="自动排版，不修改依赖关系">整理</button>
+                <button id="graphExpand" title="展开画布" aria-label="展开画布" aria-pressed="false"><i data-i="full"></i></button>
+              </div>
+            </div>
+            <div id="hierarchyPane" class="taskPane" tabindex="0" aria-label="行为树中的阶段与步骤"></div>
+            <div id="dependencyPane" class="taskPane" tabindex="0" aria-label="依赖图中的步骤与连线" hidden></div>
+          </div>
           <div id="liveEvidence"></div>
+          <small id="graphTip" hidden>拖节点移动 · 拖蓝点连线 · 双击空白新建步骤</small>
         </section>
         <section class="viewer" id="viewer">
           <div id="screen">

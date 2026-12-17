@@ -19,7 +19,7 @@ from annotator.__main__ import HERE, HOLO, MEDIA
 SOURCE = HERE / "desktop"
 STATIC = HERE / "static"
 OUTPUT = HERE.parent / "dist"
-VERSION = "1.2.3"
+VERSION = "1.3.0"
 FILES = (
     "app.mjs",
     "prediction.mjs",
@@ -29,12 +29,19 @@ FILES = (
     "progress.mjs",
     "requirements.mjs",
     "audit.mjs",
+    "audit-records.mjs",
     "dataset.mjs",
     "astra-format.mjs",
     "astra-panel.mjs",
     "visual-track.mjs",
     "behavior.mjs",
     "diagram.mjs",
+    "dependency-edit.mjs",
+    "graph-tools.mjs",
+    "graph-geometry.mjs",
+    "graph-canvas.mjs",
+    "node-tools.mjs",
+    "stage-layout.mjs",
     "live-tree.mjs",
     "cases.mjs",
     "records.mjs",
@@ -236,7 +243,7 @@ def compile_all(temp, release):
         "CFBundleExecutable": "OVO",
         "CFBundleIconFile": "OVO",
         "CFBundleShortVersionString": VERSION,
-        "CFBundleVersion": "7",
+        "CFBundleVersion": "8",
         "LSMinimumSystemVersion": "13.0",
         "LSUIElement": True,
         "NSHighResolutionCapable": True,
@@ -295,10 +302,11 @@ def main():
         manual = OUTPUT / "使用手册" / f"OVO-{VERSION}-视频标注台使用手册.pdf"
         if not manual.is_file():
             manual = OUTPUT / "使用手册" / "OVO-1.0-视频标注台使用手册.pdf"
-        shutil.copyfile(
-            HERE / "docs" / "Astra-数据集标注指南.md",
-            release / "Astra-数据集标注指南.md",
-        )
+        for name in (
+            "数据标注快速指南.md", "Astra-数据集标注指南.md",
+            "annotation-workspace.png", "phase-tree.png", "phase-graph.png",
+        ):
+            shutil.copyfile(HERE / "docs" / name, release / name)
         if manual.is_file():
             shutil.copyfile(manual, release / manual.name)
         adapter = release / "在线评测"

@@ -1,38 +1,3 @@
-// Keep unsaved node settings separate from the persisted annotation document.
-export function nodeForm(node) {
-  return {
-    standard: node.criterion || '',
-    available: String(node.from || 0),
-    sourceRefs: (node.sourceIds || []).join(', '),
-    fromSpeech: !!node.needsDialogue,
-    optional: !!node.optional,
-    groups: structuredClone(node.gates || []),
-  };
-}
-
-export class NodeDrafts {
-  #drafts = new Map();
-  get(node) {
-    return structuredClone(this.#drafts.get(node.id) || nodeForm(node));
-  }
-  set(node, form) {
-    if (JSON.stringify(form) === JSON.stringify(nodeForm(node))) this.delete(node.id);
-    else this.#drafts.set(node.id, structuredClone(form));
-  }
-  delete(id) {
-    this.#drafts.delete(id);
-  }
-  clear() {
-    this.#drafts.clear();
-  }
-  get ids() {
-    return Array.from(this.#drafts.keys());
-  }
-  get dirty() {
-    return this.#drafts.size > 0;
-  }
-}
-
 const typeFields = [
   'criterion',
   'gates',

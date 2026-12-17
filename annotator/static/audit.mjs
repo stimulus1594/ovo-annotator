@@ -1,6 +1,5 @@
-import { $, esc, click, bind, modal, opts, notify } from './ui.mjs';
-import { visualAt } from './visual-track.mjs';
-import { round, order, between, uid, validCue, readDoc, issues } from './core.mjs';
+import { $, esc, click, bind, opts, notify, icon } from './ui.mjs';
+import { round, order, between, uid, validCue, readDoc, issues, time as timestamp } from './core.mjs';
 import {
   stepsOf,
   stagesOf,
@@ -12,15 +11,16 @@ import {
   deviations,
   ranges,
 } from './behavior.mjs';
-import { baseRule, prettyRule } from './requirements.mjs';
-import { coverage, gaps } from './progress.mjs';
+import { auditRows as keys, idOf, rowStatus } from './audit-records.mjs';
+import { baseRule, prettyRule, setRule } from './requirements.mjs';
+import { reviewCounts, reviewDashboard, gaps, recordReview, recheckEvidence } from './progress.mjs';
 
 const tabs = {
   overview: '八项核对',
-  plan: '任务树',
+  plan: '任务分解',
   rules: '前置版本',
   revisions: '计划修订',
-  dialogue: '对话',
+  dialogue: '对话转写',
   evidence: '画面证据',
   states: '执行状态',
   deviation: '偏差与恢复',
@@ -28,7 +28,6 @@ const tabs = {
   history: '审核历史',
 };
 const decisions = { guide: '应提醒', wait: '应等待', stop: '应撤下', unknown: '证据不足' };
-const idOf = (tab, x) => x?.event_id || x?.id || x?.key || '';
 const serial = (seq, prefix) => {
   let i = 1;
   while (seq.includes(prefix + String(i).padStart(3, '0'))) i++;
@@ -46,33 +45,92 @@ const title = (key, r) =>
         : key === 'deviation'
           ? (deviations[r.kind] || '偏差') + '　' + (r.reason || r.evidence)
           : r.label || r.observation || r.text || r.change || '待补';
-const keys = (d, tab) => {
-  const details = d.astra?.details || {};
-  switch (tab) {
-    case 'plan':
-      return [...stagesOf(d), ...stepsOf(d)];
-    case 'rules':
-      return stepsOf(d);
-    case 'evidence':
-      return details.events || [];
-    case 'revisions':
-      return details.revisions || [];
-    case 'dialogue':
-      return d.dialogues || [];
-    case 'states':
-      return stepsOf(d)
-        .flatMap((n) =>
-          historyFor(n).map((x) => ({ ...x, key: n.id + '@' + x.time, node: n.id, label: n.label }))
-        )
-        .sort((a, b) => a.time - b.time);
-    case 'deviation':
-      return [...d.events.filter((x) => x.kind === 'error'), ...(d.outside || [])];
-    case 'guidance':
-      return ranges(d);
-    default:
-      return [];
+// Preserve the original evidence keys (including unresolved ones) when reviewing older drafts.
+function evidenceOptions(doc) {
+  const rows = new Map();
+  for (const e of doc.astra?.details?.events || []) {
+    if (e.event_id) rows.set(e.event_id, {
+      source: '画面', text: e.observation, at: e.frame_pts_s ?? e.end_s,
+    });
   }
-};
+  for (const line of doc.dialogues || []) {
+    if (line.id && ['用户', '操作者'].includes(line.role))
+      rows.set('L' + line.id, { source: '原话结束', text: line.text, at: line.end });
+  }
+  return rows;
+}
+
+function evidencePicker(group, options, saved, boundary, seek) {
+  const { proof: key } = group.dataset;
+  const title = key === 'begin' ? '开始' : '结束';
+  const selected = new Set(saved || []);
+  const ids = [...new Set([...selected, ...options.keys()])];
+  const rows = ids.map((id) => {
+    const entry = options.get(id);
+    const at = entry?.at;
+    const stamp = Number.isFinite(at)
+      ? `<button class="proofTime" data-proof-time="${at}" title="定位到主视频" aria-label="回看 ${esc(id)}，${at} 秒">${icon('locate', 14)}${timestamp(at)}</button>`
+      : '';
+    return `<div class="proofRow">
+      ${stamp}<label><input type="checkbox" class="p_${key}" value="${esc(id)}" ${selected.has(id) ? 'checked' : ''}>
+      <span class="proofMeta">${esc(entry?.source || '旧引用')} <strong>${esc(id)}</strong></span>
+      <span class="proofText">${esc(entry ? entry.text || '暂无说明' : '当前稿没有对应的可用证据，已保留原编号。')}</span></label>
+      <div class="proofWarning" hidden></div></div>`;
+  });
+  group.innerHTML = `<div class="proofHeading"><h3>${title}证据</h3><span aria-live="polite"></span>
+    <button data-picker="${key}" class="tint" aria-expanded="false" aria-controls="proof-${key}">选择证据</button></div>
+    <input type="search" hidden placeholder="搜索编号、原话或画面描述" aria-label="搜索${title}证据">
+    <div id="proof-${key}" class="proofList">${rows.join('')}</div>
+    <div class="proofEmpty"></div>`;
+  const toggle = group.querySelector('[data-picker]');
+  const search = group.querySelector('input[type=search]');
+  const list = group.querySelector('.proofList');
+  const empty = group.querySelector('.proofEmpty');
+  const cards = [...list.children];
+  function update() {
+    const expanded = !search.hidden;
+    const query = search.value.trim().toLowerCase();
+    const limit = boundary.valueAsNumber;
+    let count = 0, visible = 0;
+    for (const card of cards) {
+      const input = card.querySelector('input');
+      const entry = options.get(input.value);
+      const warn = card.querySelector('.proofWarning');
+      const late = Number.isFinite(limit) && entry?.at > limit + 0.001;
+      warn.hidden = !late;
+      if (late) warn.textContent = '晚于' + title + '时间 ' + round(entry.at - limit) + ' 秒';
+      if (input.checked) count++;
+      card.hidden = expanded
+        ? !card.querySelector('label').textContent.toLowerCase().includes(query)
+        : !input.checked;
+      if (!card.hidden) visible++;
+    }
+    group.querySelector('[aria-live]').textContent = '已选 ' + count;
+    toggle.textContent = expanded ? '收起' : count ? '更改证据' : '选择证据';
+    toggle.setAttribute('aria-expanded', String(expanded));
+    toggle.disabled = !ids.length;
+    empty.hidden = !!visible;
+    empty.textContent = !ids.length ? '请先补充画面证据或用户原话。' :
+      expanded ? '没有匹配的证据' : '尚未选择';
+  }
+  toggle.onclick = () => {
+    search.hidden = !search.hidden;
+    search.value = '';
+    update();
+    list.scrollTop = 0;
+    if (!search.hidden) search.focus({ preventScroll: true });
+  };
+  search.oninput = (event) => {
+    event.stopPropagation(); // Filtering is a view change, not an annotation edit.
+    update();
+    list.scrollTop = 0;
+  };
+  list.onchange = update;
+  boundary.addEventListener('input', update);
+  bind(list, '[data-proof-time]', (b) => seek(+b.dataset.proofTime));
+  update();
+}
+
 function ruleEditor(container, rule, steps) {
   const tree = structuredClone(rule);
   const choices = steps.map((x) => [x.id, x.label + ' · ' + x.id]);
@@ -127,29 +185,21 @@ function ruleEditor(container, rule, steps) {
   render();
   return tree;
 }
-export function audit(ctx, first = 'overview') {
-  const { S, media, commit, side } = ctx,
-    d = S.doc,
-    dlg = $('dialog');
-  if (ctx.hasDraft()) return;
-  media.pause();
+export function audit(ctx, first = 'overview', focus, create, resume) {
+  const { S, media, commit, side } = ctx, d = S.doc;
   const duration = d.video.duration;
+  const [focusId, focusTime] = first === 'rules' && focus ? focus.split('@') : [focus];
   let tab = Object.hasOwn(tabs, first) ? first : 'overview',
-    cursor = 0,
-    version = -1,
+    cursor = create || resume?.newRow ? -1 : focusId ? Math.max(0,
+      keys(d, tab).findIndex((x, i) => (idOf(tab, x) || String(i)) === focusId)
+    ) : 0,
+    version = focusTime === 'new' ? (byId(d, focusId)?.versions?.length || 0)
+      : byId(d, focusId)?.versions?.findIndex((v) => v.time_s === Number(focusTime)) ?? -1,
+    listenUntil = null,
     currentRule,
-    shape = null,
-    currentVisual,
-    dirty = false,
-    preview;
-  const clock = () => round(preview?.currentTime ?? media.now());
-  const seek = (t) => {
-    const at = Math.max(0, Math.min(duration, t));
-    if (Number.isFinite(at)) {
-      preview.currentTime = at;
-      media.seek(at);
-    }
-  };
+    shape = null;
+  const clock = () => round(media.now());
+  const seek = (t) => media.seek(Math.max(0, Math.min(duration, t)));
   const safe = (fn) => {
     try {
       fn();
@@ -157,87 +207,88 @@ export function audit(ctx, first = 'overview') {
       notify(e.message);
     }
   };
-  const leave = () => !dirty || confirm('放弃当前表单未保存的修改？');
+  const leave = () => !ctx.hasDraft();
   const go = (key, index = 0) => {
     if (!leave()) return;
-    dirty = false;
     tab = key;
+    create = null;
     cursor = index;
     version = -1;
     paint();
   };
-  const identifier = (r, i) => tab + ':' + (idOf(tab, r) || i);
+  const identifier = (r, i) => {
+    const key = tab + ':' + (idOf(tab, r) || i);
+    if (tab !== 'rules' || i !== cursor || version < 0) return key;
+    return key + '@' + (r.versions?.[version]?.time_s ?? 'new');
+  };
   const note = (r, i) => d.astra?.reviews?.[identifier(r, i)];
-  const setStatus = (next, key, status, note, original) => {
-    const a = (next.astra ??= {});
-    const prior = a.reviews?.[key];
-    (a.reviews ??= {})[key] = { status, note, original: structuredClone(prior?.original ?? original) };
-    (a.history ??= []).push({ time: new Date().toISOString(), key, status, note, author: d.author });
-  };
-  modal(
-    'Astra · 逐条审核　' + d.video.title,
-    `<nav id="auditTabs" class="labtabs"></nav><div id="auditBody"></div>`,
-    true
-  );
-  dlg.classList.add('lab', 'auditDialog');
-  dlg.querySelector('#dismiss').onclick = () => {
-    if (leave()) dlg.close();
-  };
-  const clean = () => {
-    preview?.pause();
-    dlg.removeEventListener('keydown', shortcut);
-    dlg.removeEventListener('cancel', cancel);
-  };
-  const cancel = (e) => {
-    if (!leave()) e.preventDefault();
-  };
-  const shortcut = (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-      e.preventDefault();
-      $('auSave')?.click();
+  function tick(t) {
+    if (listenUntil != null && t >= listenUntil) {
+      listenUntil = null;
+      media.pause();
     }
-    if (
-      !preview ||
-      e.target.closest('input,select,textarea') ||
-      !['ArrowLeft', 'ArrowRight'].includes(e.key)
-    )
-      return;
-    e.preventDefault();
-    seek(clock() + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 5 : 1 / 30));
+    if (!$('auTime')) return;
+    $('auTime').textContent = round(t) + ' s';
+    const snapshot = $('auSnapshot');
+    if (!snapshot.parentElement.open) return;
+    const state = stateAt(d, t);
+    snapshot.textContent = [
+      ['执行中', state.active], ['有效', state.done], ['受阻', state.blocked], ['可执行', state.ready],
+    ].map(([name, ids]) => name + ' ' + (ids.join('、') || '—')).join('　');
+  }
+  function focusRule(row, locate = false) {
+    if (tab !== 'rules') return;
+    cursor = row.index;
+    version = row.version;
+    paint(locate);
+  }
+  const pane = ctx.page('audit', {
+    tick, focusRule, reset: () => paint(false), refresh: () => paint(false),
+    currentRule: () => tab === 'rules' ? currentRule : null,
+    restoreRule(rule) {
+      const steps = stepsOf(d);
+      if (tab === 'rules' && $('ruleRoot'))
+        currentRule = ruleEditor($('ruleRoot'), rule, steps.filter((_, i) => i !== cursor));
+    },
+  });
+  if (!pane) return;
+  pane.innerHTML = `<div class="auditNav row">
+    <select id="auditTabs" aria-label="审核类别">${opts(fields(tabs), tab)}</select>
+    <button id="auOverview">八项核对</button></div><div id="auditBody" class="deskScroll"></div>`;
+  $('auditTabs').onchange = (ev) => {
+    go(ev.target.value);
+    ev.target.value = tab;
   };
-  dlg.addEventListener('close', clean, { once: true });
-  dlg.addEventListener('cancel', cancel);
-  dlg.addEventListener('keydown', shortcut);
-  function paint() {
+  click('auOverview', () => go('overview'));
+  function paint(locate = true) {
     const last = clock();
-    preview?.pause();
-    preview = null;
+    listenUntil = null;
     shape = null;
-    currentVisual = null;
     const body = $('auditBody');
-    $('auditTabs').innerHTML = fields(tabs)
-      .map(
-        ([k, label]) => `<button class="${k === tab ? 'on' : ''}" data-audit="${k}">${label}</button>`
-      )
-      .join('');
-    bind(dlg, '[data-audit]', (el) => go(el.dataset.audit));
+    const entries = keys(d, tab), current = entries[cursor];
+    const location = { tab, newRow: cursor < 0, focus: current ? identifier(current, cursor).slice(tab.length + 1) : '' };
+    ctx.rememberAudit(d, location);
+    body.onscroll = () => { location.offset = body.scrollTop; };
+    body.scrollTop = 0;
+    $('auditTabs').value = tab;
+    $('auOverview').hidden = tab === 'overview';
     if (tab === 'overview') {
-      body.innerHTML = `<p>按标注内容检查可评测性。结构齐全仍需人工核对，表中状态不代表模型得分。</p>
-   <div class="capGrid">${coverage(d)
+      const cards = reviewDashboard(d);
+      body.innerHTML = `<p>按当前稿件的标注和审核记录检查。整例复核在「案例核对」中单独确认。</p>
+   <div class="capGrid">${cards
      .map(
        (x) =>
-         `<button data-cap="${x.tab}" class="is-${x.status === '已具备' ? 'done' : x.status === '待补' ? 'partial' : 'na'}"><b>${x.number}　${x.name}<span>${x.status}</span></b><code>${x.file}</code><small>${esc(x.reason)}</small></button>`
+         `<button data-cap="${x.tab}" data-number="${x.number}" class="is-${x.status === '已具备' ? 'done' : x.status === '待补' ? 'partial' : 'na'}"><b>${x.number}　${x.name}<span>${x.status}</span></b><code>${x.file}</code><small>${esc(x.reason)}</small></button>`
      )
      .join('')}</div>
-   <div class="row"><button id="toCheck">案例核对</button><button id="toPlan">初始计划与修订</button><button id="toExport" class="primary">导出标注</button></div>`;
-      bind(body, '[data-cap]', (el) => go(el.dataset.cap));
-      click('toCheck', () => {
-        dlg.close();
-        $('astraCheck').click();
+   <div class="row"><button id="toPlan">初始计划与修订</button><button id="toExport" class="primary">导出标注</button></div>`;
+      bind(body, '[data-cap]', (el) => {
+        const card = cards[Number(el.dataset.number) - 1];
+        if (card.target) ctx.jump(card.target);
+        else go(card.tab);
       });
       click('toPlan', () => go('revisions'));
       click('toExport', () => {
-        dlg.close();
         $('export').click();
       });
       return;
@@ -255,53 +306,32 @@ export function audit(ctx, first = 'overview') {
       }`;
       return;
     }
-    const entries = keys(d, tab),
-      existing = entries[cursor],
+    const existing = current,
       item = existing || {},
       key = identifier(item, cursor);
     const canCreate = !['plan', 'rules'].includes(tab);
-    const begin = existing ? when(item) : (S.range[0] ?? last),
-      finish = item.end ?? item.end_s ?? S.range[1] ?? Math.min(round(begin + 2), duration);
+    const begin = existing ? when(item) : (create?.gap?.[0] ?? S.range[0] ?? last),
+      finish = item.end ?? item.end_s ?? create?.gap?.[1] ?? S.range[1] ?? Math.min(round(begin + 2), duration);
     body.innerHTML = `<div class="auditGrid"><section>
-   <div class="auditPreview"><video id="auditPlayer" muted playsinline preload="auto"></video><canvas id="auditDraw"></canvas></div>
-   <div class="row auditTransport"><button id="auPrev">上一帧</button><b id="auTime">${begin}s</b><button id="auNext">下一帧</button><button id="auJump">主窗口定位</button></div>
-   <div class="row"><h3 class="flex">${tabs[tab]} · ${entries.length}</h3><button id="auNew">${canCreate ? '新增' : '主窗口新增步骤'}</button></div>
-   <div class="auditEntries">${entries.map((r, i) => `<button class="choice ${cursor === i ? 'active' : ''}" data-entry="${i}"><span><b>${esc(when(r))}s　${esc(note(r, i)?.status || (r.reviewed ? '通过' : '待审'))}</b>${esc(title(tab, r))}</span></button>`).join('') || '<p>暂无记录。</p>'}</div>
-   <p id="auSnapshot"></p>
+   <div class="row auditTransport"><button id="auPrev">上一帧</button><b id="auTime"></b><button id="auNext">下一帧</button><button id="auJump">回到该条</button></div>
+   <div class="row"><h3 class="flex">共 ${entries.length} 条</h3><button id="auNew">${canCreate ? '新增' : '主窗口新增步骤'}</button></div>
+   <div class="auditEntries">${entries.map((r, i) => `<button class="choice ${cursor === i ? 'active' : ''}" data-entry="${i}"><span><b>${esc(when(r))}s　${esc(rowStatus(d, tab, r, i, identifier(r, i)) || '待审')}</b>${esc(title(tab, r))}</span></button>`).join('') || '<p>暂无记录。</p>'}</div>
+   <details><summary>查看当前执行状态</summary><p id="auSnapshot"></p></details>
    </section><section class="stack panel" id="auditForm"></section></div>`;
-    preview = $('auditPlayer');
-    preview.src = ctx.source();
-    preview.parentNode.style.aspectRatio = (d.video.width || 16) + ' / ' + (d.video.height || 9);
-    preview.onseeked = () => {
-      if (!preview || !$('auTime')) return;
-      $('auTime').textContent = clock() + 's';
-      const state = stateAt(d, clock());
-      $('auSnapshot').textContent =
-        '执行中 ' +
-        (state.active.join('、') || '—') +
-        '　有效 ' +
-        (state.done.join('、') || '—') +
-        '　受阻 ' +
-        (state.blocked.join('、') || '—') +
-        '　可执行 ' +
-        (state.ready.join('、') || '—');
-      redraw();
-    };
-    seek(begin);
-    click('auPrev', () => seek(preview.currentTime - 1 / 30));
-    click('auNext', () => seek(preview.currentTime + 1 / 30));
-    click('auJump', () => {
-      if (leave()) {
-        media.seek(clock());
-        dlg.close();
-      }
-    });
+    $('auSnapshot').parentElement.ontoggle = () => tick(clock());
+    const targetTime = tab === 'rules' ? item.versions?.[version]?.time_s ?? (item.versions?.[0]?.time_s <= begin ? 0 : begin)
+      : tab === 'guidance' && item.cue ? item.frame ?? begin : begin;
+    if (locate) {
+      seek(targetTime);
+      if (tab === 'rules' && existing) ctx.focusGraph(item.id);
+    }
+    tick(clock());
+    click('auPrev', () => seek(clock() - 1 / 30));
+    click('auNext', () => seek(clock() + 1 / 30));
+    click('auJump', () => seek(targetTime));
     click('auNew', () => {
       if (canCreate) go(tab, -1);
-      else if (leave()) {
-        dlg.close();
-        $('new').click();
-      }
+      else if (leave()) side.add(stagesOf(d).length ? 'fine' : 'coarse');
     });
     bind(body, '[data-entry]', (b) => go(tab, +b.dataset.entry));
     body.querySelector('.auditEntries .active')?.scrollIntoView({ block: 'nearest' });
@@ -311,13 +341,8 @@ export function audit(ctx, first = 'overview') {
       return;
     }
     const stepOptions = stepsOf(d).map((n) => [n.id, n.label + ' · ' + n.id]);
-    const proof = (d.astra?.details?.events || [])
-      .map((x) => [x.event_id, x.event_id + ' ' + x.observation])
-      .concat(
-        (d.dialogues || [])
-          .filter((x) => x.id && x.role === '用户')
-          .map((x) => ['L' + x.id, x.id + ' ' + x.text])
-      );
+    const candidates = evidenceOptions(d);
+    const proof = Array.from(candidates, ([id, entry]) => [id, id + ' ' + entry.text]);
     const input = (k, name, v, kind = 'text') =>
       `<label>${name}${kind === 'number' ? `<button class="useNow" data-field="${k}">取当前</button>` : ''}<input id="au_${k}" type="${kind}" step=".001" value="${esc(v)}" maxlength="1000"></label>`;
     const num = (k, name, v) => input(k, name, v, 'number');
@@ -334,7 +359,8 @@ export function audit(ctx, first = 'overview') {
       );
     const period = () =>
       `<div class="row">${num('start', '开始（秒）', begin)}${num('end', '结束（秒）', finish)}</div>`;
-    const reason = (v) => input('reason', '判断依据', v);
+    const reason = (v) =>
+      `<label>判断依据<textarea id="au_reason" rows="2" maxlength="1000">${esc(v)}</textarea></label>`;
     const confidence = () =>
       select(
         'confidence',
@@ -352,7 +378,6 @@ export function audit(ctx, first = 'overview') {
         input('result', '观察到的结果', item.observedResult) +
         input('maintain', '持续有效条件', item.maintain) +
         num('from', '步骤首次可知（秒）', item.from || 0) +
-        input('rationale', '依赖依据 · 若调换顺序会缺什么', item.rationale?.join('，')) +
         picks('ids', '关联证据', proof, item.evidenceIds);
     } else if (tab === 'rules') {
       const versions = item.versions || [],
@@ -373,9 +398,11 @@ export function audit(ctx, first = 'overview') {
             ['用户', '用户'],
             ['豆包', '豆包'],
           ],
-          item.role
+          ['指导者', '豆包'].includes(item.role) ? '豆包' :
+            item.role ? '用户' : create?.role || ($('trackMode').value === 'assistant' ? '豆包' : '用户')
         ) +
-        input('text', '逐句原话', item.text) +
+        `<button id="auListen">试听本句</button>
+          <label>逐句原话<textarea id="au_text" maxlength="3000" placeholder="听不清处写 [听不清]">${esc(item.text)}</textarea></label>` +
         input('intent', '意图与关联对象', item.intent) +
         input('summary', '概括', item.summary) +
         confidence();
@@ -430,7 +457,6 @@ export function audit(ctx, first = 'overview') {
       if (item.kind === 'error' && item.start != null)
         html += '<p>该条关联主窗口报错，类别、时段与纠正语在主窗口修改。</p>';
     } else if (tab === 'guidance') {
-      currentVisual = item;
       shape = item.cue ? structuredClone(item.cue) : null;
       html =
         `<div class="minirow">${gaps(d)
@@ -439,8 +465,8 @@ export function audit(ctx, first = 'overview') {
         period() +
         select('action', '决策', fields(decisions), item.action || 'guide') +
         reason(item.reason) +
-        picks('begin', '开始证据', proof, item.startEvidence) +
-        picks('finish', '结束证据', proof, item.endEvidence) +
+        '<section class="proofGroup" data-proof="begin" aria-label="开始证据"></section>' +
+        '<section class="proofGroup" data-proof="finish" aria-label="结束证据"></section>' +
         `<label class="inline"><input type="checkbox" id="au_cut" ${item.truncated ? 'checked' : ''}>片尾仍有效，标为截断</label>` +
         '<section id="auGuide" class="stack">' +
         picks('targets', '可接受的目标步骤', stepOptions, item.targets) +
@@ -464,21 +490,36 @@ export function audit(ctx, first = 'overview') {
     const field = (k) => $('au_' + k),
       str = (k) => field(k).value.trim(),
       time = (k) => (str(k) === '' ? null : field(k).valueAsNumber);
+    if (tab === 'dialogue') {
+      click('auListen', () => {
+        const mode = str('role') === '豆包' ? 'assistant' : 'user';
+        const track = $('trackMode');
+        if (!track.querySelector('[value=' + mode + ']').disabled) {
+          track.value = mode;
+          track.onchange();
+        }
+        const start = time('start'), end = time('end');
+        if (!between(start, 0, duration) || !between(end, 0, duration) || end <= start)
+          return notify('请先填写本句起止时间');
+        seek(start);
+        listenUntil = end;
+        media.play();
+      });
+    }
     const picksOf = (k) => Array.from(form.querySelectorAll('.p_' + k + ':checked'), (el) => el.value);
-    form.oninput = () => (dirty = true);
     const need = (ok, msg) => {
       if (!ok) throw Error(msg);
     };
     bind(form, '[data-field]', (b) => {
-      field(b.dataset.field).value = clock();
-      dirty = true;
+      const target = field(b.dataset.field);
+      target.value = clock();
+      target.dispatchEvent(new Event('input', { bubbles: true }));
     });
     if (tab === 'rules') {
       bind(form, '[data-ver]', (b) => {
         if (leave()) {
-          dirty = false;
           version = +b.dataset.ver;
-          paint();
+          paint(version < (item.versions?.length || 0));
         }
       });
       currentRule = ruleEditor(
@@ -487,24 +528,43 @@ export function audit(ctx, first = 'overview') {
           (version < 0 ? baseRule(item) : item.versions?.at(-1)?.requires || baseRule(item)),
         stepsOf(d).filter((x) => x !== item)
       );
-      $('ruleRoot').onclick = () => (dirty = true);
+      $('ruleRoot').onclick = (ev) => {
+        if (ev.target.closest('button')) side.markPage();
+      };
     }
     if (tab === 'guidance') {
+      evidencePicker(form.querySelector('[data-proof=begin]'), candidates, item.startEvidence, field('start'), seek);
+      evidencePicker(form.querySelector('[data-proof=finish]'), candidates, item.endEvidence, field('end'), seek);
       field('action').onchange = () => {
         $('auGuide').hidden = str('action') !== 'guide';
       };
       field('action').onchange();
       bind(form, '[data-hole]', (b) => {
         const [a, z] = b.dataset.hole.split(',');
+        // A gap is a new interval. Never reuse the selected window's ID or evidence.
+        if (existing) {
+          if (!leave()) return;
+          cursor = -1;
+          create = { gap: [+a, +z] };
+          paint();
+          return;
+        }
         field('start').value = a;
         field('end').value = z;
         seek(+a);
-        dirty = true;
+        for (const k of ['start', 'end']) field(k).dispatchEvent(new Event('input', { bubbles: true }));
       });
-      if (shape) seek(item.frame ?? begin);
     }
 
+    // A verdict or note alone must not rewrite an automatic state as an
+    // override, change imported IDs, or reopen another reviewer's work.
+    const fieldsSnapshot = () => JSON.stringify(Array.from(
+      form.querySelectorAll('input:not(#au_note):not([type=search]),select,textarea'),
+      (el) => [el.id, el.value, el.checked]
+    ));
+    const initialFields = fieldsSnapshot();
     function save(status, reset = false, remove = false) {
+      const unchanged = existing && !reset && !remove && initialFields === fieldsSnapshot();
       const next = structuredClone(d),
         a = (next.astra ??= {}),
         details = (a.details ??= {});
@@ -521,11 +581,13 @@ export function audit(ctx, first = 'overview') {
             between(start, 0, duration) && between(end, 0, duration) && start < end,
             '请核对起止时间'
           );
-        if (field('time')) need(between(t, 0, duration) && t < duration, '变更时刻须在片尾之前');
+        if (field('time')) need(between(t, 0, duration) && (tab === 'states' || t < duration),
+          tab === 'states' ? '状态时刻超出视频范围' : '变更时刻须在片尾之前');
         if (field('reason')) need(str('reason'), '请写判断依据');
       }
-      let saved = clone;
+      let saved = clone, ruleChanged = false;
       function replace(rows, value) {
+        if (unchanged) return;
         if (remove) {
           rows.splice(cursor, 1);
           return;
@@ -536,7 +598,7 @@ export function audit(ctx, first = 'overview') {
         rows.sort((x, y) => when(x) - when(y));
       }
       if (tab === 'plan') {
-        Object.assign(
+        if (!unchanged) Object.assign(
           clone,
           restore || {
             label: str('label'),
@@ -545,7 +607,6 @@ export function audit(ctx, first = 'overview') {
             observedResult: str('result'),
             maintain: str('maintain'),
             from: time('from'),
-            rationale: [str('rationale')].filter(Boolean),
             evidenceIds: ids,
           }
         );
@@ -554,22 +615,29 @@ export function audit(ctx, first = 'overview') {
         if (clone.reviewed)
           need(!issues(next).some((x) => x.id === clone.id), '请先修正该节点的质检问题');
       } else if (tab === 'rules') {
-        if (restore) {
-          clone.versions = restore.versions;
-          clone.requirement = restore.requirement;
-          clone.gates = restore.gates;
-          clone.rationale = restore.rationale;
-        } else if (version < 0) {
-          clone.requirement = currentRule;
-          clone.gates = [];
-          clone.rationale = [str('rationale')].filter(Boolean);
+        if (version < 0) {
+          if (restore) {
+            clone.requirement = restore.requirement;
+            clone.gates = restore.gates;
+            clone.rationale = restore.rationale;
+          } else {
+            if (JSON.stringify(currentRule) !== JSON.stringify(baseRule(item)))
+              setRule(clone, -1, currentRule);
+            if (str('rationale') !== (item.rationale?.join('，') || ''))
+              clone.rationale = [str('rationale')].filter(Boolean);
+          }
         } else {
           const list = (clone.versions ??= []);
           if (remove) list.splice(version, 1);
-          else list[version] = { time_s: t, reason: str('reason'), requires: currentRule };
+          else if (restore) {
+            const original = restore.versions?.find((v) => v.time_s === list[version]?.time_s);
+            need(original, '新增的版本可直接移除');
+            list[version] = structuredClone(original);
+          } else list[version] = { ...list[version], time_s: t, reason: str('reason'), requires: currentRule };
           list.sort((x, y) => x.time_s - y.time_s);
         }
-        clone.reviewed = false;
+        ruleChanged = JSON.stringify(clone) !== JSON.stringify(item);
+        if (ruleChanged) clone.reviewed = false;
       } else if (tab === 'dialogue') {
         const rows = (next.dialogues ??= []),
           role = str('role'),
@@ -620,7 +688,7 @@ export function audit(ctx, first = 'overview') {
           step_ids: picksOf('steps'),
           utterance_ids: picksOf('utterances'),
         });
-        a.review = a.guideReview = false;
+        if (!unchanged) a.review = a.guideReview = false;
       } else if (tab === 'revisions') {
         if (!remove && !reset) need(str('change'), '请填写修订内容');
         replace((details.revisions ??= []), {
@@ -630,12 +698,12 @@ export function audit(ctx, first = 'overview') {
           reason: str('reason'),
           evidence_ids: ids,
         });
-        a.review = false;
+        if (!unchanged) a.review = false;
       } else if (tab === 'states') {
         const node = byId(next, restore?.node || str('node')),
           at = restore?.time ?? t;
-        need(node && at >= (node.from || 0) && at < duration, '选择已引入的目标步骤，时间应早于片尾');
-        if (existing) {
+        need(node && at >= (node.from || 0) && at <= duration, '选择已引入的目标步骤，时间不能超过片尾');
+        if (existing && !unchanged) {
           const old = byId(next, item.node);
           old.changes = (old.changes || []).filter((x) => x.time !== item.time);
           if (
@@ -652,7 +720,7 @@ export function audit(ctx, first = 'overview') {
           reason: restore?.reason || str('reason'),
           evidenceIds: restore?.evidenceIds || ids,
         };
-        if (!remove) {
+        if (!remove && !unchanged) {
           need(!node.changes?.some((x) => x.time === at), '该步骤在此时刻已有状态');
           if (change.state === 'invalid')
             need(
@@ -686,7 +754,9 @@ export function audit(ctx, first = 'overview') {
           );
           need(str('node') || ['unrelated', 'uncertain'].includes(str('kind')), '请选择关联步骤');
         }
-        if (clone?.start != null) {
+        if (unchanged) {
+          saved = clone;
+        } else if (clone?.start != null) {
           need(
             (str('kind') === 'error' && clone.start === t) || reset,
             '已有报错的类别与时段在主窗口修改'
@@ -717,6 +787,7 @@ export function audit(ctx, first = 'overview') {
       } else if (tab === 'guidance') {
         const wins = (next.windows ??= []);
         let row = {
+          ...(clone?.action === str('action') ? clone : {}),
           id: clone?.id || uid(),
           action: str('action'),
           reason: str('reason'),
@@ -775,7 +846,15 @@ export function audit(ctx, first = 'overview') {
           const fromError = next.events.find((e) => e.id === item.id && e.kind === 'error');
           if (fromError) fromError.skipWindow = true;
           const idx = wins.findIndex((w) => w.id === item.id);
-          if (idx >= 0) wins.splice(idx, 1);
+          if (idx >= 0) {
+            // Keep the exact imported window (including unexposed fields) for a pure decision.
+            if (unchanged) {
+              row = wins[idx];
+              if (row.action === 'guide' && (row.promptDraft || status !== '通过'))
+                row.promptDraft = status !== '通过';
+            }
+            wins.splice(idx, 1);
+          }
           for (const w of wins) {
             if (remove || w.visualOnly) continue;
             if (w.end === item.start && row.start !== item.start) {
@@ -808,28 +887,30 @@ export function audit(ctx, first = 'overview') {
           saved = row;
         }
       }
-      const newKey = tab + ':' + (idOf(tab, saved) || cursor);
-      if (status === '需修订') a.review = false;
+      const newKey = tab === 'rules' && version >= 0
+        ? remove || reset ? key : 'rules:' + saved.id + '@' + t
+        : tab + ':' + (idOf(tab, saved) || cursor);
       if (existing && key !== newKey) delete a.reviews?.[key];
-      setStatus(next, newKey, status, str('note'), existing || saved);
+      recordReview(next, newKey, status, str('note'), existing || saved);
       if (remove || reset) delete a.reviews[newKey];
-      if (tab === 'rules' || tab === 'states' || tab === 'revisions' || tab === 'evidence') {
-        for (const [id, review] of Object.entries(a.reviews || {})) {
-          if (id !== newKey && review.status === '通过' && /^(states|guidance|plan|deviation):/.test(id))
-            review.status = '待审';
-        }
-      }
+      if (ruleChanged) recheckEvidence(next, item.id);
       const checked = readDoc(next, next.video);
+      if (tab === 'rules') {
+        if (remove) version = -1;
+        else if (version >= 0 && !reset)
+          version = saved.versions.findIndex((v) => v.time_s === t);
+      } else {
+        cursor = remove ? 0 : Math.max(0,
+          keys(checked, tab).findIndex((x, i) => identifier(x, i) === newKey));
+      }
+      create = null;
       commit((doc) => Object.assign(doc, checked));
-      dirty = false;
-      cursor = remove
-        ? 0
-        : Math.max(
-            0,
-            keys(d, tab).findIndex((x, i) => identifier(x, i) === newKey)
-          );
-      version = -1;
-      paint();
+      if (ctx.failed()) return;
+      if (tab === 'rules' && status === '通过') {
+        const row = reviewCounts(d, newKey).next;
+        if (!row) return notify('依赖关系已全部审核通过');
+        focusRule(row, true);
+      }
       notify('已保存 · ' + status);
     }
     if (
@@ -851,33 +932,7 @@ export function audit(ctx, first = 'overview') {
     click('auRevise', () => safe(() => save('需修订')));
     click('auPass', () => safe(() => save('通过')));
   }
-  function redraw() {
-    const el = $('auditDraw');
-    if (!el || !preview) return;
-    const width = (el.width = 1000),
-      height = (el.height = Math.round((1000 * d.video.height) / d.video.width));
-    const pen = el.getContext('2d');
-    const shape = visualAt(currentVisual, clock());
-    if (!shape || tab !== 'guidance') return;
-    pen.strokeStyle = shape.color || '#e5483f';
-    pen.lineWidth = 4;
-    const x = shape.x * width,
-      y = shape.y * height,
-      z = shape.x2 * width,
-      w = shape.y2 * height;
-    pen.beginPath();
-    if (shape.type === 'point') pen.arc(x, y, width * (shape.radius || 0.015), 0, Math.PI * 2);
-    else if (shape.type === 'box') pen.rect(x, y, z - x, w - y);
-    else {
-      pen.moveTo(x, y);
-      pen.lineTo(z, w);
-      const angle = Math.atan2(w - y, z - x);
-      for (const a of [angle - 0.5, angle + 0.5]) {
-        pen.moveTo(z, w);
-        pen.lineTo(z - 24 * Math.cos(a), w - 24 * Math.sin(a));
-      }
-    }
-    pen.stroke();
-  }
-  paint();
+  // Restoring a page must not jump away from the frame being checked.
+  paint(!resume);
+  if (Number.isFinite(resume?.offset)) $('auditBody').scrollTop = resume.offset;
 }

@@ -46,6 +46,9 @@ class TestAstraInference(unittest.TestCase):
         self.assertNotIn("answer", str(data))
         self.assertNotIn("D:\\", data["instructions"])
         self.assertIn("独立标注理想指导", data["instructions"])
+        self.assertEqual(data["instructions"], inference.PROFILES["astra"]["rules"])
+        self.assertIn("steps[].action", data["instructions"])
+        self.assertIn("events[].observation", data["instructions"])
         self.assertIn("动作方向用文字或语音", data["instructions"])
         schema = data["text"]["format"]["schema"]
         modes = schema["properties"]["guidance"]["items"]["properties"]["modalities"]
@@ -57,6 +60,14 @@ class TestAstraInference(unittest.TestCase):
         )
         self.assertEqual(json.loads(content[0]["text"])["audio_role"], "用户")
         self.assertEqual(content[-1]["audio_url"], req["audio"])
+
+    def test_action_language_is_shared_only_by_video_profiles(self):
+        for rules in (inference.RULES, inference.PROFILES["astra"]["rules"]):
+            self.assertEqual(rules.count(inference.STEP_LANGUAGE), 1)
+            for phrase in ("动词＋对象", "更换电池", "打开电池盖", "取出电池", "合入对应步骤", "对齐纸张"):
+                self.assertIn(phrase, rules)
+        self.assertNotIn("steps[].action", inference.RULES)
+        self.assertNotIn("HoloAssist", inference.PROFILES["astra-assistant"]["rules"])
 
     def test_teacher_channel_is_audio_only_and_selected_slice_only(self):
         req = dict(

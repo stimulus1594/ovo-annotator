@@ -5,7 +5,7 @@ const { pathToFileURL } = require('node:url');
 const { resolve } = require('node:path');
 
 async function test(browser, url) {
-  const p = await browser.newPage({ viewport: { width: 1360, height: 820 } });
+  const p = await browser.newPage({ viewport: { width: 1150, height: 820 } });
   p.setDefaultTimeout(5000);
   const errors = [];
   let handleDialog;
@@ -33,7 +33,8 @@ async function test(browser, url) {
     );
   const text = (s) => sel(s).innerText();
   const event = (id) => '#liveTree [data-live-event="' + id + '"]';
-  const badge = (id) => text(event(id) + ' .status');
+  const titleOf = (selector) => sel(selector).getAttribute('title');
+  const badge = async (id) => (await titleOf(event(id))).match(/待复核|已复核/)[0];
   const gate = (id) => '#liveTree [data-live-gate="logic:' + id + ':AND"]';
   if (url.startsWith('file:')) await p.context().setOffline(true);
   await p.goto(url);
@@ -43,6 +44,8 @@ async function test(browser, url) {
     return v.readyState >= 2 && !v.seeking && Math.abs(v.currentTime - 15.5) < 0.05;
   });
   assert.equal(await sel('.liveBranch').count(), 2);
+  assert.equal(await sel('#liveBranches .wire').count(), 0, 'timeline order alone must not create dependencies');
+  assert.equal(await sel('.liveChildren').count(), 2);
   assert.equal(await badge('f4'), '待复核');
   const locate = async (row, seconds) => {
     await click('#list ' + row + ' strong');
@@ -132,49 +135,29 @@ async function test(browser, url) {
   await click('#undo');
   assert.equal(await badge('f4'), '待复核');
   await click(event('f4'));
-  await click('#tree');
-  await click('#storeGates');
-  assert.match(await text('#toast'), /请先写完成标准/);
-  await sel('#standard').fill('能看清显卡和挡板的固定位置');
-  await click('#addClause');
-  await sel('.pick0[value="f2"]').check();
-  await click('#labTime [data-at="5.1"]');
-  assert.equal(await sel('#standard').inputValue(), '能看清显卡和挡板的固定位置');
-  assert.equal(await sel('.pick0[value="f2"]').isChecked(), true);
-  assert.equal(await sel('#labSec').inputValue(), '5.1');
-  // Switching nodes or tabs keeps separate drafts. Only destructive exits ask.
-  await click('[data-focus="f2"]');
-  await sel('#standard').fill('第二个节点的临时标准');
-  await click('[data-lab="graph"]');
-  await click('[data-lab="tree"]');
-  await click('[data-focus="f4"]');
-  assert.equal(await sel('#standard').inputValue(), '能看清显卡和挡板的固定位置');
-  assert.equal(await sel('.pick0[value="f2"]').isChecked(), true);
-  assert.match(await text('#pendingNodes'), /f2/);
-  for (const action of [() => click('#dismiss'), () => p.keyboard.press('Escape')]) {
-    handleDialog = (d) => d.dismiss();
-    await action();
-    assert.equal(handleDialog, undefined);
-    assert.equal(await sel('#standard').inputValue(), '能看清显卡和挡板的固定位置');
-  }
-  await click('#storeGates');
-  assert.match(await text('#toast'), /已保存/);
-  await click('[data-focus="f2"]');
-  assert.equal(await sel('#standard').inputValue(), '第二个节点的临时标准');
-  await click('[data-focus="f4"]');
-  assert.equal(await sel('#standard').inputValue(), '能看清显卡和挡板的固定位置');
-  assert.equal(await sel('.pick0[value="f2"]').isChecked(), true);
-  await sel('#standard').fill('未保存的标准');
-  await click('[data-focus="f2"]');
-  await click('[data-focus="f4"]');
-  assert.equal(await sel('#standard').inputValue(), '未保存的标准');
-  handleDialog = (d) => d.accept();
-  await click('#dismiss');
-  assert.equal(handleDialog, undefined);
+  // The normal annotation form is the only node editor. Its unfinished
+  // values survive checking the dependency graph and a different video time.
+  assert.equal(await sel('#tree').count(), 0);
+  await sel('#criterion').fill('能看清显卡和挡板的固定位置');
+  await click('.nodeProperties summary');
+  await sel('#from').fill('5.1');
+  await sel('#optional').check();
+  await sel('#needsDialogue').check();
+  await click('#dependencyMode');
+  await seek(5.1);
+  await click('#linkNodes');
+  assert.match(await text('#toast'), /保存/);
+  await click('#hierarchyMode');
+  assert.equal(await sel('#criterion').inputValue(), '能看清显卡和挡板的固定位置');
+  assert.equal(await sel('#from').inputValue(), '5.1');
+  await click('#save');
+  assert.equal(await sel(event('f4') + '.treeSelected').count(), 1);
   await click(event('f4'));
-  await click('#tree');
-  assert.equal(await sel('#standard').inputValue(), '能看清显卡和挡板的固定位置');
-  await click('#dismiss');
+  assert.equal(await sel('#criterion').inputValue(), '能看清显卡和挡板的固定位置');
+  assert.equal(await sel('#optional').isChecked(), true);
+  assert.equal(await sel('#needsDialogue').isChecked(), true);
+  assert.equal(await sel('#from').inputValue(), '5.1');
+  await click('#back');
   await click('#undo');
   await seek(0.5);
   await click('#new');
@@ -211,21 +194,41 @@ async function test(browser, url) {
   await sel(event('F28')).waitFor();
   await p.waitForFunction(() => document.querySelector('#duration').textContent === '01:05.439');
   await seek(33.162);
-  assert.match(await text(gate('F29')), /1\/2/);
+  assert.match(await titleOf(gate('F29')), /1\/2/);
   assert.match(await text('.item.current'), /抬起拉杆/);
   await click('#dependencyMode');
+  const capsuleInputs = '#liveBranches .wire[data-to="logic:F29:AND"]';
+  assert.equal(await sel('#liveBranches .wire').count(), 18);
+  assert.equal(await sel('#liveBranches .wire.cross').count(), 3);
+  assert.equal(await sel(capsuleInputs).count(), 2);
+  assert.equal(await sel(capsuleInputs + ' .wireHit').count(), 2);
+  const left = await sel(event('F28')).boundingBox();
+  const right = await sel(event('F26')).boundingBox();
+  const join = await sel(gate('F29')).boundingBox();
+  assert.equal(left.y, right.y);
+  assert.ok(left.x < join.x && join.x < right.x);
+  assert.ok(left.y + left.height < join.y);
+  assert.ok(join.y + join.height < (await sel(event('F29')).boundingBox()).y);
   await click(gate('F29'));
+  assert.equal(await sel('#liveBranches .wire.cross').count(), 3);
+  assert.equal(await sel(capsuleInputs + '.trace').count(), 2);
   assert.equal(await sel('#liveEvidence .yes').count(), 1);
   await seek(34.4);
-  assert.match(await text(gate('F29')), /2\/2/);
+  assert.match(await titleOf(gate('F29')), /2\/2/);
   assert.equal(await sel('#liveEvidence .yes').count(), 2);
-  assert.match(await text(event('F29')), /可执行/);
+  assert.match(await titleOf(event('F29')), /可执行/);
   await click('#liveEvidence [data-configure]');
-  assert.match(await text('#labBody .panel h3:first-child'), /F29/);
-  await click('#dismiss');
+  assert.equal(await sel('#label').inputValue(), '放入胶囊');
+  assert.equal(await sel('dialog[open]').count(), 0);
+  await click('#back');
   await click('#hierarchyMode');
   await click('[data-fold="S_CAPSULE"]');
   assert.equal(await sel(event('F29')).count(), 0);
+  assert.equal(await sel(capsuleInputs).count(), 0);
+  await click('#dependencyMode');
+  assert.equal(await sel('#liveBranches .wire.cross').count(), 3);
+  assert.equal(await sel(capsuleInputs).count(), 2);
+  await click('#hierarchyMode');
   await click('#followTree');
   await click('#followTree');
   await locate('[data-id="F29"]', 35.2);
@@ -241,13 +244,16 @@ async function test(browser, url) {
   assert.equal(await sel(event('F14') + ' .liveDot.blocked').count(), 1);
   await click('[data-live-time="14.777"]');
   assert.equal(await sel(event('F9') + ' .liveDot.done').count(), 1);
-  assert.match(await text(gate('F14')), /1\/2/);
+  assert.match(await titleOf(gate('F14')), /1\/2/);
   await seek(17.7);
-  assert.match(await text(gate('F14')), /2\/2/);
+  assert.match(await titleOf(gate('F14')), /2\/2/);
   await seek(12.45);
   await click('#play');
   await p.waitForFunction(() => document.querySelector('[data-live-event="F9"] .liveDot.invalid'));
   await click('#play');
+  await click('#dependencyMode');
+  assert.equal(await sel('#liveBranches .wire').count(), 7);
+  assert.equal(await sel('#liveBranches .wire.cross').count(), 2);
   for (const [width, height] of [
     [1440, 900],
     [1280, 720],
@@ -256,6 +262,16 @@ async function test(browser, url) {
     [390, 844],
   ]) {
     await p.setViewportSize({ width, height });
+    // A resize must reposition the real SVG endpoints, including on mobile.
+    await p.waitForFunction(() => {
+      if (document.querySelector('.work').classList.contains('paired') !== (innerWidth >= 1180)) return false;
+      const tree = document.querySelector('#dependencyPane');
+      const wire = tree.querySelector('.wire[data-from="F6"][data-to="F9"] .wireHit');
+      if (!wire || tree.scrollWidth > tree.clientWidth + 1) return false;
+      const source = tree.querySelector('[data-live-event="F6"]').getBoundingClientRect();
+      const start = wire.getPointAtLength(0).matrixTransform(wire.getScreenCTM());
+      return Math.abs(start.x - (source.left + source.width / 2)) < 1 && Math.abs(start.y - source.bottom) < 1;
+    });
     const { fits, panels } = await p.evaluate(() => ({
       fits: document.documentElement.scrollWidth <= innerWidth,
       panels: ['#liveTree', '#viewer', '#side', '.timeline'].map((s) => {
@@ -309,6 +325,16 @@ async function testVisual(browser, url) {
     const v = document.querySelector('#player');
     return v.readyState >= 2 && !v.seeking && Math.abs(v.currentTime - 15.5) < 0.05;
   });
+  async function reloadAtCurrentFrame() {
+    const frame = await sel('#player').evaluate((v) => v.currentTime);
+    const key = await sel('.visualKeys [aria-pressed=true]').getAttribute('data-key');
+    await p.reload();
+    await p.waitForFunction((t) => {
+      const v = document.querySelector('#player');
+      return v.readyState >= 2 && !v.seeking && Math.abs(v.currentTime - t) < 0.05;
+    }, frame);
+    assert.equal(await sel('.visualKeys [aria-pressed=true]').getAttribute('data-key'), key);
+  }
   const seek = async (t) => {
     await sel('#player').evaluate((v, t) => {
       v.currentTime = t;
@@ -343,11 +369,7 @@ async function testVisual(browser, url) {
   }
   await sel('#reviewVisual').click();
   assert.equal(await sel('#side .meta').innerText(), '已复核');
-  await p.reload();
-  await p.waitForFunction(() => {
-    const v = document.querySelector('#player');
-    return v.readyState >= 2 && !v.seeking && Math.abs(v.currentTime - 15.5) < 0.05;
-  });
+  await reloadAtCurrentFrame();
   await sel('[data-visual="W001"][data-key-time="3"]').click();
   assert.equal(await sel('#side .meta').innerText(), '已复核');
   assert.equal(await sel('#overlay rect').count(), 1);
@@ -377,12 +399,8 @@ async function testVisual(browser, url) {
   await sel('#reviewVisual').click();
   assert.match(await sel('#toast').innerText(), /请标完每一秒/);
   await sel('#saveVisual').click();
-  await p.reload();
-  await p.waitForFunction(() => {
-    const v = document.querySelector('#player');
-    return v.readyState >= 2 && !v.seeking && Math.abs(v.currentTime - 15.5) < 0.05;
-  });
-  await sel('#liveTree [data-live-event="f1"]').click();
+  await reloadAtCurrentFrame();
+  await sel('#hierarchyPane [data-live-event="f1"]').click();
   const manual = sel('[data-linked-visual]').filter({ hasText: '00:05.200' });
   await manual.click();
   assert.match(await sel('[data-key="6.2"]').innerText(), /待标注/);
@@ -402,8 +420,10 @@ async function testVisual(browser, url) {
   try {
     const arg = process.argv[2] || 'http://127.0.0.1:8765/';
     const url = /^(https?|file):/.test(arg) ? arg : pathToFileURL(resolve(arg)).href;
-    await test(browser, url);
-    await testVisual(browser, url);
+    const previous = new URL(url);
+    previous.searchParams.set('review', '1');
+    await test(browser, previous.href);
+    await testVisual(browser, previous.href);
   } finally {
     await browser.close();
   }

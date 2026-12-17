@@ -1,32 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NodeDrafts, nodeForm, changeEventKind, hasTypeDataLoss } from './static/editor-state.mjs';
+import { changeEventKind, hasTypeDataLoss } from './static/editor-state.mjs';
 import { example, issues } from './static/core.mjs';
 import { stateAt } from './static/behavior.mjs';
-
-test('node drafts survive revisiting nodes without mutating saved annotations', () => {
-  const doc = example('gpu');
-  const a = doc.events.find((e) => e.id === 'f1');
-  const b = doc.events.find((e) => e.id === 'f2');
-  const original = structuredClone(doc);
-  const drafts = new NodeDrafts();
-  const edit = { ...drafts.get(a), standard: '机箱转向操作者', available: '3', groups: [['f2']] };
-  drafts.set(a, edit);
-  drafts.set(b, { ...drafts.get(b), standard: '握紧显卡' });
-  assert.deepEqual(drafts.get(a), edit);
-  assert.deepEqual(doc, original);
-  const copy = drafts.get(a);
-  copy.groups[0].push('f3');
-  assert.deepEqual(drafts.get(a).groups, [['f2']]);
-  drafts.delete(a.id);
-  assert.equal(drafts.dirty, true); // Saving one node must not discard another node's draft.
-  assert.equal(drafts.get(b).standard, '握紧显卡');
-  drafts.set(b, nodeForm(b));
-  assert.equal(drafts.dirty, false);
-  drafts.set(a, edit);
-  drafts.clear();
-  assert.deepEqual(drafts.get(a), nodeForm(a));
-});
 
 test('switching action kinds preserves completion criteria and source provenance', () => {
   const e = { kind: 'fine', criterion: '卡扣锁紧', sourceIds: [38], label: '固定显卡', evidence: '已锁紧', parent: 'c1' };

@@ -76,6 +76,8 @@ class TestPrediction(unittest.TestCase):
             self.assertEqual(result["events"][0]["cue"]["x"], 0.2)
             body = json.loads(send.call_args.args[0].data)
             self.assertEqual(body["model"], "gpt-6.3-astra")
+            self.assertEqual(body["instructions"], ai.RULES)
+            self.assertIn("label 只填可复用的动作短名", body["instructions"])
             self.assertTrue(body["text"]["format"]["strict"])
             self.assertFalse(body["store"])
             stream.read.return_value = json.dumps(dict(model, model="other")).encode()

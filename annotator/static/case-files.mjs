@@ -137,8 +137,9 @@ export async function zipEntries(file) {
 }
 export function folderEntries(list) {
   const result = new Map();
-  for (const f of list) {
-    const name = f.webkitRelativePath || f.name;
+  for (const entry of list) {
+    const f = entry.file || entry;
+    const name = entry.path || f.webkitRelativePath || f.name;
     if (ignore(name)) continue;
     insert(result, { name, size: f.size, read: async (type) => f.slice(0, f.size, type || f.type) });
   }
@@ -391,4 +392,35 @@ export async function audioClip(blob, start, end, offset = 0, signal) {
     w.setInt16(44 + i * 2, count ? Math.round(sum / count) : 0, true);
   }
   return 'data:audio/wav;base64,' + toBase64(out);
+}
+
+// Read-only handles keep a multi-gigabyte dataset in place. When the browser
+// has only file inputs, keep just the selected ZIP or recognized case files.
+const datasetFile = (name) =>
+  /(?:\.mp4$|^(?:人声|豆包声)\.wav$|^(?:仅审核_映射|meta|plan|audit)\.json$|^(?:dialogue|events|states|deviations|guidance|visuals)\.jsonl$)/i.test(name);
+
+export function inputSource(kind, files) {
+  if (kind === 'zip') return { kind, name: files[0].name, file: files[0] };
+  const entries = files
+    .filter((file) => datasetFile(file.name) && !ignore(file.webkitRelativePath || file.name))
+    .map((file) => ({ path: file.webkitRelativePath || file.name, file }));
+  return { kind, name: entries[0]?.path.split('/')[0], entries };
+}
+
+export async function sourceFiles(source) {
+  const { kind, handle } = source;
+  if (kind === 'zip') return zipEntries(handle ? await handle.getFile() : source.file);
+  const entries = [];
+  if (handle) {
+    async function walk(dir, path) {
+      for await (const child of dir.values()) {
+        const name = path + '/' + child.name;
+        if (ignore(name)) continue;
+        if (child.kind === 'directory') await walk(child, name);
+        else if (datasetFile(child.name)) entries.push({ path: name, file: await child.getFile() });
+      }
+    }
+    await walk(handle, handle.name);
+  }
+  return folderEntries(handle ? entries : source.entries);
 }

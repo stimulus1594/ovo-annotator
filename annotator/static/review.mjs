@@ -3,14 +3,11 @@ import { $, esc, click, icon, modal, bind, opts, notify, download } from './ui.m
 import { uid, round, issues, missingCriterion } from './core.mjs';
 import {
   stateAt,
-  dependencyGraph,
-  logicState,
   prerequisites,
   flowProblems,
   phaseNames,
   stepsOf,
   stagesOf,
-  expr,
   byId,
   historyFor,
   deviations,
@@ -20,18 +17,14 @@ import {
 } from './behavior.mjs';
 import { evaluateOnline, simulate, job } from './online.mjs';
 
-import { renderDiagram, focusDiagram, gateMeaning } from './diagram.mjs';
-import { NodeDrafts } from './editor-state.mjs';
+import { renderDiagram, focusDiagram } from './diagram.mjs';
 
 const tabs = {
-  tree: '任务树',
-  graph: '依赖图',
+  graph: '依赖预览',
   change: '状态记录',
   outside: '计划外动作',
   window: '指导窗口',
   source: '原始事件',
-  demo: '能力仿真',
-  eval: '在线评测',
 };
 const checkpoints = {
   printer: [8.147, 9.704, 11.151, 12.701, 12.94, 14.777, 17.7, 21.8, 27.7, 31.8],
@@ -56,34 +49,11 @@ const inputList = (values, checked, key) =>
     )
     .join('');
 
-export function reviewPanel(S, media, side, commit, openCase) {
-  const drafts = new NodeDrafts();
-  let captureNode = null;
-  const capture = () => captureNode?.();
-  function discardDrafts() {
-    capture();
-    if (drafts.dirty && !confirm('行为树有尚未保存的节点编辑，放弃这些修改？')) return false;
-    captureNode = null;
-    drafts.clear();
-    return true;
-  }
-  function closePanel() {
-    if (!discardDrafts()) return false;
-    $('dialog').close();
-    return true;
-  }
-  window.addEventListener('beforeunload', (e) => {
-    if (!$('dialog').open || !$('labBody')) return;
-    capture();
-    if (drafts.dirty) {
-      e.preventDefault();
-      e.returnValue = '';
-    }
-  });
+export function reviewPanel(S, media, side, commit, openCase, tree) {
+  const closePanel = () => $('dialog').close();
   let tab,
     selected,
     t,
-    logicFocus = null,
     fitGraph = false,
     scene = 0,
     frame = 0,
@@ -97,12 +67,12 @@ export function reviewPanel(S, media, side, commit, openCase) {
   const open = (which, focus) => {
     const prior =
       focus || (S.edit?.kind === 'fine' || S.edit?.kind === 'coarse' ? S.edit.id : S.edit?.parent);
-    if (!S.doc || !side.leave()) return;
-    side.list();
+    if (tree.busy()) return notify('请先完成左侧的操作');
+    if (!S.doc || side.dirty()) return;
+    const previewOnly = S.doc.video.astra;
+    if (!previewOnly && !side.leave()) return;
+    if (!previewOnly) side.list();
     media.pause();
-    captureNode = null;
-    drafts.clear();
-    logicFocus = null;
     fitGraph = false;
     tab = which;
     t = media.now();
@@ -111,8 +81,8 @@ export function reviewPanel(S, media, side, commit, openCase) {
     trace = report = null;
     alignment = {};
     modal(
-      '行为树与在线评测',
-      `<div class="labtabs">${Object.entries(tabs)
+      previewOnly ? '依赖预览' : '标注记录',
+      `<div class="labtabs" ${previewOnly ? 'hidden' : ''}>${Object.entries(tabs)
         .map(([k, v]) => `<button data-lab="${k}">${v}</button>`)
         .join('')}</div>
      <div id="labTime"></div><div id="labBody"></div>`,
@@ -120,30 +90,20 @@ export function reviewPanel(S, media, side, commit, openCase) {
     );
     $('dialog').classList.add('lab');
     click('dismiss', closePanel);
-    $('dialog').oncancel = (e) => {
-      if (!discardDrafts()) e.preventDefault();
-    };
     bind($('dialog'), '[data-lab]', (el) => {
       if (el.dataset.lab === tab) return;
-      logicFocus = null;
       tab = el.dataset.lab;
       paint();
     });
     paint();
   };
-  click('tree', () => open('tree'));
-  click('online', () => open('eval'));
-  function save(fn, savedNode = null) {
+  function save(fn) {
     try {
       const next = structuredClone(doc());
       fn(next);
       const errors = flowProblems(next);
       if (errors.length) return notify(errors[0].msg);
       commit((d) => Object.assign(d, next));
-      if (savedNode) {
-        captureNode = null;
-        drafts.delete(savedNode);
-      }
       report = trace = null;
       paint();
       notify('已保存到「' + doc().author + '」');
@@ -178,50 +138,31 @@ export function reviewPanel(S, media, side, commit, openCase) {
       paint();
     };
     click('goFrame', () => {
-      if (!closePanel()) return;
+      closePanel();
       media.seek(t);
     });
   }
   function paint() {
-    capture();
-    captureNode = null;
     const body = $('labBody');
-    const pending = $('pendingNodes');
-    if (pending) pending.remove();
-    const updatePending = () => {
-      capture();
-      const label = $('pendingNodes');
-      if (label) {
-        label.textContent = drafts.dirty ? '未保存节点 · ' + drafts.ids.join('、') : '';
-        label.hidden = !drafts.dirty;
-      }
-    };
-    const label = document.createElement('small');
-    label.id = 'pendingNodes';
-    label.className = 'warn';
-    body.before(label);
-    body.oninput = updatePending;
-    body.onchange = updatePending;
-    body.onclick = (ev) => {
-      if (ev.target.closest('#addClause,[data-minus]')) updatePending();
-    };
-
     $('dialog')
       .querySelectorAll('[data-lab]')
       .forEach((el) => el.classList.toggle('on', el.dataset.lab === tab));
     timeBar();
     body.innerHTML = '';
-    ({ tree, graph, change, outside, window: windows, source, demo, evaluate: online, eval: online })[
+    ({ graph, change, outside, window: windows, source, demo, evaluate: online, eval: online })[
       tab
     ](body);
-    updatePending();
     bind($('dialog'), '[data-at]', (b) => go(+b.dataset.at));
     bind(body, '[data-edit]', (b) => {
-      if (!closePanel()) return;
+      closePanel();
       side.select(b.dataset.edit);
     });
     bind(body, '[data-goto]', (b) => {
-      logicFocus = null;
+      if (b.dataset.goto === 'dependencies') {
+        closePanel();
+        tree.focusGraph(selected);
+        return;
+      }
       tab = b.dataset.goto;
       paint();
     });
@@ -242,203 +183,33 @@ export function reviewPanel(S, media, side, commit, openCase) {
   function picker() {
     return `<label>步骤<select id="nodePick">${opts(all(), selected)}</select></label>`;
   }
-  function tree(body) {
-    const d = doc(),
-      s = current(),
-      nodes = stepsOf(d);
-    if (!d.events.some((x) => ['fine', 'coarse'].includes(x.kind))) {
-      body.innerHTML =
-        '<p>先在工作台新增粗标和细标，再设置依赖。可以切换到打印机或咖啡机查看完整示例。</p>';
-      return;
-    }
-    const e = byId(d, selected) || nodes[0] || stagesOf(d)[0];
-    selected = e.id;
-    const draft = drafts.get(e);
-    const graph = dependencyGraph(d, t);
-    const logic = logicState(graph, s);
-    const connectors = (x) =>
-      graph.nodes
-        .filter((n) => n.target === x.id)
-        .map((g) => {
-          const condition = logic.get(g.id);
-          const refs = condition.inputs
-            .map((id) => {
-              const v = graph.nodes.find((n) => n.id === id);
-              return v.kind === 'step' ? id : '第 ' + v.group + ' 组 OR';
-            })
-            .join('、');
-          return `<button class="treeLogic" data-gate="${esc(g.id)}" data-owner="${esc(x.id)}" data-op="${g.operator}">
-        <strong>${g.operator}</strong><span>${esc(refs)}</span>
-        <small>${condition.hidden ? '未生效' : `${condition.count}/${condition.inputs.length}　${condition.passed ? '✓ 已满足' : '未满足'}`}</small></button>`;
-        })
-        .join('');
-    const node = (
-      x
-    ) => `<button class="branch ${x.kind} ${selected === x.id ? 'sel' : ''}" data-focus="${esc(x.id)}">
-      <span><b>${esc(x.label)}</b><small>${esc(x.id)}${x.optional ? '　备选' : ''}</small></span>${status(s.phase.get(x.id))}
-      ${x.kind === 'fine' && x.gates?.flat().length === 1 ? `<em>↳ ${esc(expr(x))}</em>` : ''}</button>${connectors(x)}`;
-    const children = stagesOf(d)
-      .map(
-        (g) =>
-          `<div class="subtree">${node(g)}<div>${nodes
-            .filter((x) => x.parent === g.id)
-            .map(node)
-            .join('')}</div></div>`
-      )
-      .join('');
-    body.innerHTML = `${facts(s)}
-    <div class="labcols"><section><div class="rootGoal">${esc(d.goal || '尚未填写目标')}</div>
-    <div class="branches">${children}${nodes
-      .filter((n) => !byId(d, n.parent))
-      .map(node)
-      .join('')}</div>
-    <p class="footnote">缩进表示步骤归属。点击步骤下方的 AND 或 OR，可在依赖图中查看各项条件。</p></section>
-    <section class="panel"><div class="row"><h3 class="flex">${esc(e.id)}　${esc(e.label)}</h3><button data-edit="${esc(e.id)}">编辑片段</button></div>
-    <label>可观察的完成标准<input id="standard" maxlength="300" value="${esc(e.criterion || '')}" placeholder="例如，纸托立稳后不回落"></label>
-    ${d.sourceRecord ? `<label>原始证据编号，逗号分隔<input id="sourceRefs" placeholder="例如 9, 11" value="${esc(e.sourceIds?.join(', '))}"></label>` : ''}
-    <div class="row">${fieldTime('available', e.from || 0, '计划生效时间（秒）')}${check('fromSpeech', '仅对话组可见', e.needsDialogue)}</div>
-    ${
-      e.kind === 'fine'
-        ? `<h3>必要前置</h3><p>每组任选一个（OR），各组都要满足（AND）。没有前置时可直接开始。</p>
-     <div id="clauses"></div>
-     <button id="addClause">＋ 添加条件组</button>
-     ${check('optional', '备选路径节点，不单独要求完成', e.optional)}
-     <small>当前条件　${esc(expr(e, (id) => label(d, id)))}</small>
-     <button data-goto="change">查看与记录状态变化</button>`
-        : '<p>阶段内所有非备选步骤都完成且结果仍有效，才记为阶段完成。请按完成标准核对画面。</p>'
-    }
-    <p class="footnote">切换节点、时间点或页签会保留本窗口的草稿。请逐个点击“保存节点”。关闭窗口前会提醒未保存的修改。</p>
-    <button class="primary" id="storeGates">保存节点</button></section></div>`;
-    bind(body, '[data-focus]', (b) => {
-      if (b.dataset.focus === selected) return;
-      selected = b.dataset.focus;
-      paint();
-    });
-    bind(body, '[data-gate]', (b) => {
-      selected = b.dataset.owner;
-      logicFocus = b.dataset.gate;
-      tab = 'graph';
-      paint();
-    });
-    const branch = body.querySelector('.branch.sel');
-    if (branch) {
-      const pane = body.querySelector('.branches');
-      pane.scrollTop =
-        branch.getBoundingClientRect().top - pane.getBoundingClientRect().top - pane.clientHeight / 2;
-    }
-    let groups = structuredClone(draft.groups);
-    $('standard').value = draft.standard;
-    $('available').value = draft.available;
-    if ($('sourceRefs')) $('sourceRefs').value = draft.sourceRefs;
-    $('fromSpeech').checked = draft.fromSpeech;
-    if ($('optional')) $('optional').checked = draft.optional;
-    captureNode = () =>
-      drafts.set(e, {
-        standard: $('standard').value,
-        available: $('available').value,
-        sourceRefs: $('sourceRefs')?.value ?? draft.sourceRefs,
-        fromSpeech: $('fromSpeech').checked,
-        optional: $('optional')?.checked ?? draft.optional,
-        groups,
-      });
-    function renderGroups() {
-      $('clauses').innerHTML = groups
-        .map(
-          (
-            group,
-            i
-          ) => `<div class="clause"><div class="row"><strong class="flex">第 ${i + 1} 组，满足其一</strong><button data-minus="${i}" aria-label="删除条件组">移除</button></div>
-      <div class="picks">${inputList(
-        all().filter(([v]) => v !== e.id),
-        group,
-        'pick' + i
-      )}</div></div>`
-        )
-        .join('');
-      bind(body, '[data-minus]', (b) => {
-        groups.splice(+b.dataset.minus, 1);
-        renderGroups();
-      });
-      $('clauses').onchange = () => {
-        groups = groups.map((_, i) => setOf('.pick' + i));
-      };
-    }
-    if (e.requirement) {
-      $('addClause').hidden = true;
-      $('clauses').textContent = '该节点使用递归条件，请在「逐条审核 → 前置版本」编辑。';
-    } else if (e.kind === 'fine') {
-      renderGroups();
-      click('addClause', () => {
-        groups.push([]);
-        renderGroups();
-      });
-    }
-    click('storeGates', () =>
-      save((next) => {
-        const v = byId(next, e.id);
-        v.criterion = $('standard').value.trim();
-        if (missingCriterion(v)) throw Error('请先写完成标准');
-        if ($('sourceRefs')) {
-          const ids = $('sourceRefs')
-            .value.trim()
-            .split(/[,，\s]+/)
-            .filter(Boolean)
-            .map(Number);
-          if (
-            ids.some((id) => !next.sourceRecord.events.some((r) => r.id === id)) ||
-            new Set(ids).size !== ids.length
-          )
-            throw Error('原始编号不存在或重复');
-          v.sourceIds = ids;
-        }
-        Object.assign(v, {
-          from: $('available').valueAsNumber,
-          needsDialogue: $('fromSpeech').checked,
-          reviewed: false,
-        });
-        if (e.kind === 'fine') Object.assign(v, { gates: groups, optional: $('optional').checked });
-      }, e.id)
-    );
-  }
   function graph(body) {
     const d = doc(),
       s = current(),
       nodes = stepsOf(d);
     if (!nodes.length) {
-      body.innerHTML = '<p>先新增细标，再到任务树里配置前置。</p>';
+      body.innerHTML = '<p>先新增细标，再点图中步骤添加前置。</p>';
       return;
     }
     const step =
       nodes.find((n) => n.id === selected) || nodes.find((n) => n.parent === selected) || nodes[0];
     selected = step.id;
-    const focus = logicFocus || selected;
+    const focus = selected;
     const view = renderDiagram(d, s, focus);
-    const gate = view.states.get(logicFocus);
-    const focused = view.vertices.get(logicFocus);
-    const summary = gate
-      ? `<div class="gateInfo"><b>${focused.operator}　${gateMeaning[focused.operator]}</b>
-      <span class="status status-${gate.passed ? 'done' : 'blocked'}">${gate.hidden ? '尚未生效' : gate.passed ? '已满足' : '未满足'}</span>
-      <span>用于「${esc(step.label)}」</span></div>
-      <div class="gateInputs">${gate.inputs.map((id) => `<button class="${view.colors(id)}" data-input="${esc(id)}">${esc(view.name(id))}</button>`).join('')}</div>`
-      : `<b>${esc(step.label)}</b>　${esc(expr(step, (id) => label(d, id)))}`;
     body.innerHTML = `${facts(s)}<div class="row"><h3 class="flex">执行条件</h3>
      <select id="focusStage" style="max-width:220px" aria-label="定位子任务">${opts([['', '定位子任务'], ...stagesOf(d).map((e) => [e.id, e.label])], step.parent)}</select>
      <button id="fitGraph">适应宽度</button><button id="realGraph">原比例</button></div>
      ${view.html}
-     <div class="row flowSummary"><div class="flex">${summary}</div><button data-goto="tree">编辑前置</button><button data-goto="change">状态证据</button></div>
+     <div class="row"><button data-goto="dependencies">在左侧调整依赖</button>${d.video.astra ? '' : '<button data-goto="change">状态证据</button>'}</div>
      <p>菱形 AND 要求全部输入满足，OR 满足一项即可。数字为已满足数 / 输入总数。绿线表示满足，红线表示失效，灰线表示尚未满足。</p>`;
     focusDiagram(view, focus, fitGraph);
-    const choose = (id) => {
-      const v = view.vertices.get(id);
-      logicFocus = v.kind === 'logic' ? id : null;
-      selected = v.target || id;
-      paint();
-    };
-    bind(body, '[data-node]', (b) => choose(b.dataset.node));
-    bind(body, '[data-input]', (b) => choose(b.dataset.input));
+    bind(body, '[data-node]', (b) => {
+      const v = view.vertices.get(b.dataset.node);
+      selected = v.target || v.id;
+      go(byId(d, selected).start);
+    });
     $('focusStage').onchange = (e) => {
       selected = nodes.find((n) => n.parent === e.target.value)?.id || selected;
-      logicFocus = null;
       paint();
     };
     click('fitGraph', () => {
@@ -518,7 +289,7 @@ export function reviewPanel(S, media, side, commit, openCase) {
    )}</select></label>
    <label>证据与原因<textarea id="why" placeholder="写清可见变化，包括失效原因或恢复依据"></textarea></label>
    <button class="primary" id="addState">保存本次状态</button>
-   <button data-goto="tree">返回任务树</button></section></div>`;
+   <button data-goto="dependencies">在左侧查看依赖</button></section></div>`;
     $('nodePick').onchange = (x) => {
       selected = x.target.value;
       paint();
@@ -558,7 +329,7 @@ export function reviewPanel(S, media, side, commit, openCase) {
     body.innerHTML = `<div class="labcols"><section><h3>计划外动作</h3>
    <p>先判断结果是否改变。重试仍归原步骤。开盒可新增为取胶囊的前置，已有合格胶囊则可作为替代路径。纯粹的分支切换无需报错。</p>
    ${(d.outside || []).map((o, i) => `<div class="record">${jump(o.time)}<span class="flex"><b>${deviations[o.kind]}　${esc(o.target)}</b><br>${esc(o.reason)}</span><button data-kill="${i}">移除</button></div>`).join('')}
-   <button data-goto="tree">检查修订后的依赖</button></section>
+   <button data-goto="dependencies">在左侧查看依赖</button></section>
    <section class="panel">${fieldTime('offTime', t, '判定时刻（秒）')}
    <label>操作判断<select id="kindOut">${opts(Object.entries(deviations), 'retry')}</select></label>
    <label>目标步骤<select id="offTarget">${opts([['', '无关动作可留空'], ...all()], selected)}</select></label>
@@ -581,7 +352,7 @@ export function reviewPanel(S, media, side, commit, openCase) {
           v.from = time;
           v.reviewed = false;
           if (child?.requirement || child?.versions?.length)
-            throw Error('请在逐条审核的前置版本中修改此步骤');
+            throw Error('请在逐项审核的前置版本中修改此步骤');
           if (kind === 'alternative') {
             const group = child?.gates?.find((g) => g.includes(old));
             if (!group) throw Error('请选择后继和它的原前置');
@@ -684,7 +455,7 @@ export function reviewPanel(S, media, side, commit, openCase) {
       dialogue = conversations(d);
     body.innerHTML = `<div class="labcols"><section><div class="row"><h3 class="flex">原始事件　${events.length} 条</h3>
     ${events.length ? '<button id="rawExport">导出原始记录</button>' : '<button id="sourceImport">关联 HoloAssist 记录</button>'}</div>
-    <p>原始编号与属性只读保存。已标问答和助手候选不作为原始对话。右侧只显示已结束的对话，关闭历史对话可模拟主测。</p>
+    <p>原始编号与属性只读保存。已标问答和助手候选不作为原始对话。右侧显示当前时间之前已结束的对话。</p>
     <div class="sourceLog">${events.map((e) => `<details><summary>#${esc(e.id)}　${esc(e.label)}　${round(e.start)}–${round(e.end)} s</summary><p>${esc(format(e.attributes))}</p>${jump(e.start)}</details>`).join('') || '可绑定原始 JSON 或单条 JSONL。'}</div>
     <input type="file" id="rawFile" hidden accept=".json,.jsonl"></section>
     <section class="panel"><h3>已结束的对话　${S.showHistory ? dialogue.filter((x) => x.end <= t).length : 0} / ${dialogue.length}</h3>
@@ -697,7 +468,7 @@ export function reviewPanel(S, media, side, commit, openCase) {
                 `<div class="record">${jump(r.end)}<span class="flex"><b>${esc(r.role)}</b>　${esc(r.text)}<small>${esc(r.intent || '')}</small></span></div>`
             )
             .join('')
-        : '主测屏蔽对话'
+        : '已隐藏对话'
     }</div>
     <div class="row">${fieldTime('da', Math.max(0, round(t - 1)), '开始') + fieldTime('db', t, '结束')}</div>
     <label>说话人<select id="speaker">${d.video.astra ? '<option>用户</option><option>豆包</option>' : '<option>操作者</option><option>指导者</option>'}</select></label>
@@ -844,9 +615,9 @@ export function reviewPanel(S, media, side, commit, openCase) {
       paint();
     });
     click('caseAt', async () => {
-      if (!closePanel()) return;
+      closePanel();
       await openCase(id, at);
-      open('tree');
+      tree.focusGraph(stateAt(doc(), at, S.showHistory).active[0]);
     });
   }
   function online(body) {

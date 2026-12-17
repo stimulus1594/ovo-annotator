@@ -11,7 +11,7 @@ import {
 } from './static/case-files.mjs';
 import { blank, readDoc } from './static/core.mjs';
 import { flowProblems, stateAt, dependencyGraph, planFor, ranges } from './static/behavior.mjs';
-import { progress, coverage, gaps } from './static/progress.mjs';
+import { progress, coverage, gaps, invalidateReview } from './static/progress.mjs';
 import { importCase, exportCase, toAstra, predictionDoc } from './static/astra-format.mjs';
 import { job } from './static/online.mjs';
 import { visualAt, visualSeconds } from './static/visual-track.mjs';
@@ -349,4 +349,96 @@ test('PCM 24-bit stereo is cropped to the selected interval and converted to 16k
   const part = await audioClip(audio, 0.1, 0.6, 0.1);
   const info = await waveInfo(new Blob([Buffer.from(part.split(',')[1], 'base64')]));
   assert.deepEqual([info.rate, info.bits, info.channels, info.duration], [16000, 16, 1, 0.5]);
+});
+
+test('one case review action has one tag while missing evidence remains actionable', () => {
+  const d = fixture();
+  d.astra.review = false;
+  const labels = () => progress(d).missing.map((m) => m.label);
+  assert.deepEqual(labels(), ['行为树与偏差复核']);
+  assert.equal(coverage(d)[2].status, '待补');
+  d.astra.details.events = [];
+  assert.ok(labels().includes('1 个步骤缺画面或话语证据'));
+  d.astra.review = true;
+  assert.equal(progress(d).key, 'partial');
+});
+
+test('grouped evidence issues link to the affected row, including revisions without IDs', () => {
+  const d = fixture();
+  d.astra.details.revisions = [
+    { time_s: 3, evidence_ids: ['V001'] },
+    { time_s: 1, evidence_ids: ['V001'] },
+    { time_s: 1.5, evidence_ids: ['V001'] },
+  ];
+  d.windows[0].startEvidence = ['V001'];
+  const missing = () => progress(d).missing.filter((m) => m.label.endsWith('证据晚于判断时间'));
+  assert.deepEqual(missing().map((m) => [m.tab, m.id]), [
+    ['audit:revisions', '1'], ['audit:guidance', 'W001'],
+  ]);
+  d.astra.details.revisions[1].time_s = 2;
+  assert.equal(missing()[0].id, '2');
+});
+
+test('dependency coverage uses all nine saved decisions independently of case sign-off', () => {
+  const d = fixture();
+  d.astra.review = false;
+  d.astra.reviews = { 'rules:F01': { status: '通过' } };
+  for (let i = 2; i <= 9; i++) {
+    const id = 'F0' + i;
+    const step = node(id, i - 1, i);
+    step.gates = [['F0' + (i - 1)]];
+    step.rationale = ['先完成上一步才有可用的输入'];
+    d.events.push(step);
+    d.astra.reviews['rules:' + id] = { status: '通过' };
+  }
+  const before = structuredClone(d);
+  const item = coverage(d)[1];
+  assert.equal(item.status, '已具备');
+  assert.match(item.reason, /9\/9/);
+  assert.equal(coverage(d)[4].status, '待补');
+  const report = progress(d);
+  assert.ok(report.missing.some((x) => x.label === '行为树与偏差复核'));
+  assert.deepEqual(toAstra(d, 'C001', report).audit.coverage[1], item);
+  assert.deepEqual(d, before);
+  delete d.astra.reviews['rules:F03'];
+  assert.equal(coverage(d)[1].status, '待补');
+  assert.match(coverage(d)[1].reason, /8\/9/);
+});
+
+test('dependency coverage keeps legacy reviews, checks reasons and counts active versions only', () => {
+  const d = fixture();
+  d.events.push({ ...node('F02', 4, 5), gates: [['F01']], rationale: ['需先读数'] });
+  assert.equal(coverage(d)[1].status, '已具备');
+  d.astra.review = false;
+  d.events.at(-1).versions = [{ time_s: 3, reason: '顺序调整', requires: { all: ['F01'] } }];
+  d.astra.reviews = {
+    'rules:F01': { status: '通过' }, 'rules:F02': { status: '通过' },
+    'rules:F02@2': { status: '通过' }, 'rules:F02@3': { status: '需修订' },
+  };
+  assert.equal(coverage(d)[1].status, '待补');
+  assert.match(coverage(d)[1].reason, /2\/3/);
+  d.astra.reviews['rules:F02@3'].status = '通过';
+  assert.equal(coverage(d)[1].status, '已具备');
+  delete d.events.at(-1).versions;
+  d.events.at(-1).rationale = [];
+  assert.equal(coverage(d)[1].status, '待补');
+  assert.match(coverage(d)[1].reason, /依据/);
+  d.events.at(-1).gates = [];
+  assert.equal(coverage(d)[1].status, '不适用');
+});
+
+test('unrelated edits preserve rule decisions while changing a prerequisite reopens only that rule', () => {
+  const d = fixture();
+  d.events.push({ ...node('F02', 4, 5), gates: [['F01']], rationale: ['需先读数'] });
+  d.astra.reviews = { 'rules:F01': { status: '通过' }, 'rules:F02': { status: '通过' } };
+  const after = structuredClone(d);
+  after.events[1].evidence = '画面已复查';
+  invalidateReview(d, after);
+  assert.equal(after.astra.review, false);
+  assert.equal(coverage(after)[1].status, '已具备');
+  after.events.at(-1).gates = [];
+  invalidateReview(d, after);
+  assert.equal(after.astra.reviews['rules:F01'].status, '通过');
+  assert.equal(after.astra.reviews['rules:F02'].status, '待审');
+  assert.equal(coverage(after)[1].status, '待补');
 });

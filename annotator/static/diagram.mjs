@@ -1,4 +1,5 @@
 import { esc } from './ui.mjs';
+import { wire } from './graph-tools.mjs';
 import { dependencyGraph, logicState, phaseNames } from './behavior.mjs';
 
 const pitch = 114,
@@ -93,7 +94,7 @@ export function layout(graph) {
   };
 }
 
-function route(edge) {
+function route(edge, color) {
   const { from, to, path } = edge;
   const index = to.prev.indexOf(path.at(-2));
   const offset = to.prev.length === 1 ? 0 : ((2 * index) / (to.prev.length - 1) - 1) * 14;
@@ -110,7 +111,7 @@ function route(edge) {
     x = ex;
     y = ey;
   }
-  return `<path d="${d}" fill="none" stroke="currentColor" stroke-width="2"/><path fill="currentColor" d="M${endX} ${endY}l-9 -4.5v9Z"/>`;
+  return wire(from.id, to.id, color, d, `M${endX} ${endY}l-9 -4.5v9Z`, 2);
 }
 
 export function renderDiagram(doc, snapshot, focus) {
@@ -127,11 +128,7 @@ export function renderDiagram(doc, snapshot, focus) {
     if (gate?.lost || snapshot.invalid.includes(id)) return 'lost';
     return 'pending';
   };
-  const lines = edges.map((edge) => {
-    const source = edge.from.id,
-      target = edge.to.id;
-    return `<g data-from="${esc(source)}" data-to="${esc(target)}" class="wire ${colors(source)}">${route(edge)}</g>`;
-  });
+  const lines = edges.map((edge) => route(edge, colors(edge.from.id)));
   const cards = Array.from(vertices.values(), (v) => {
     const id = esc(v.id),
       state = snapshot.phase.get(v.id);
@@ -149,7 +146,7 @@ export function renderDiagram(doc, snapshot, focus) {
   });
   const html = `<div id="flowPane" tabindex="0" aria-label="步骤和逻辑节点"><div id="flowContent" style="width:${width}px;height:${height}px">
     <svg width="${width}" height="${height}" aria-hidden="true">${lines.join('')}</svg>${cards.join('')}</div></div>`;
-  return { html, vertices, width, states, colors, name };
+  return { html, graph, vertices, width, states, colors, name };
 }
 
 export function focusDiagram(view, focus, fit) {

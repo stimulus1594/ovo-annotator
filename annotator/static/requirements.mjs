@@ -5,7 +5,7 @@ export function baseRule(e) {
   );
 }
 export function ruleAt(e, t = Infinity) {
-  return e.versions?.findLast((rev) => rev.time_s <= t)?.requires ?? baseRule(e);
+  return activeVersion(e, t)?.requires ?? baseRule(e);
 }
 export function leaves(rule, depth = 0) {
   if (typeof rule === 'string' && depth > 0) return [rule];
@@ -86,4 +86,67 @@ export function checkRules(nodes, duration) {
     }
     for (const k of index.keys()) visit(k);
   }
+}
+
+// A diamond's group is its one-based path in the active rule (see dependencyGraph).
+// Change the expression, never the derived list of edges or a flattened copy.
+export function editRule(rule, node, action) {
+  const path = node.kind === 'logic' && node.group != null
+    ? String(node.group).split('.').map((n) => Number(n) - 1)
+    : [];
+  function visit(group, depth) {
+    const op = group?.all ? 'all' : 'any';
+    if (!Array.isArray(group?.[op])) throw Error('条件组已变化，请重新选择');
+    const items = [...group[op]];
+    if (depth < path.length) {
+      const i = path[depth];
+      items[i] = visit(items[i], depth + 1);
+    } else if (action.add) {
+      // Clicking the step adds a required input. Clicking an OR adds an alternative.
+      if (node.kind === 'step' && op === 'any') return { all: [group, action.add] };
+      items.push(action.add);
+    } else if (action.toggle && node.kind === 'logic') {
+      return { [op === 'all' ? 'any' : 'all']: items };
+    } else if (action.remove >= 0) {
+      if (node.kind === 'step') return { all: [] };
+      if (action.remove >= items.length) throw Error('连线已变化，请重新选择');
+      items.splice(action.remove, 1);
+      if (items.length === 1) return items[0];
+    } else throw Error('请选择要修改的依赖');
+    return { [op]: items };
+  }
+  const result = visit(rule, 0);
+  // A legacy single OR clause is wrapped in an implicit ALL. Switching that
+  // clause to AND must produce normal required rows, not a redundant ALL.
+  if (result.all?.length === 1 && result.all[0]?.all) return result.all[0];
+  return typeof result === 'string' ? { all: [result] } : result;
+}
+
+export function activeVersion(step, t) {
+  return step.versions?.findLast((v) => v.time_s <= t);
+}
+
+// Keep plain AND-of-ORs editable in the legacy task-tree form. Preserve recursive
+// rules exactly, including the original rule if a timed revision is being edited.
+export function setRule(step, t, rule) {
+  leaves(rule);
+  const version = activeVersion(step, t);
+  if (version) {
+    version.requires = rule;
+    return;
+  }
+  const rows = rule.all || [rule];
+  if (!step.requirement && rows.every((x) =>
+    typeof x === 'string' || x.any?.every((y) => typeof y === 'string')
+  )) {
+    step.gates = rows.map((x) => typeof x === 'string' ? [x] : x.any);
+  } else {
+    step.requirement = rule;
+    step.gates = [];
+  }
+}
+
+export function ruleKey(step, t) {
+  const version = activeVersion(step, t);
+  return 'rules:' + step.id + (version ? '@' + version.time_s : '');
 }

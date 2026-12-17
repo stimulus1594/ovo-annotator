@@ -24,7 +24,7 @@ import (
 //go:embed web/*
 var assets embed.FS
 
-const appID = "OVO-Annotator/1.2.3"
+const appID = "OVO-Annotator/1.3.0"
 const defaultPort = 38765
 
 type server struct {

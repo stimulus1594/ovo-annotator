@@ -83,11 +83,11 @@ export function guideEditor({ S, media, leave, list, commit, onChange, selectVis
  <div class="row guideListen"><button id="speak">${icon('volume', 15)}试听</button><button id="preview">${icon('play', 14)}预览提示</button></div></div>
  <div class="guideFormBlock"><h3>画面标记 <small id="guideVisualStatus"></small></h3>
  ${d.windows?.some((v) => v.id === w.id) ? '<button id="trackEdit" type="button">逐秒标注位置' + (w.cueTrack?.length ? ' · ' + w.cueTrack.length + (w.visualReviewed ? ' 已复核' : ' 待复核') : '') + '</button>' : '<small>先保存提示，再打开它逐秒标位置。也可从细标直接新增。</small>'}
- <small id="shapeNote"></small>
+ <small id="shapeNote" ${S.reviewMode ? '' : 'hidden'}></small>
  <div id="guideShapeData">
  <label>方向含义或适用条件<input id="direction" value="${esc(w.direction)}" maxlength="300" placeholder="如箭头仅指位置"></label>
  <label>可接受区域 · 左 上 右 下<input id="guideArea" value="${esc(w.area?.join(' '))}" placeholder="可选，范围 0–1"></label>
- <label>对照仅用语言的效果<select id="guideRating">${opts(
+ <label ${S.reviewMode || w.cueRating === 'misleading' ? '' : 'hidden'}>对照仅用语言的效果<select id="guideRating">${opts(
    [
      ['', '未评估'],
      ['helpful', '有帮助'],
@@ -98,12 +98,15 @@ export function guideEditor({ S, media, leave, list, commit, onChange, selectVis
    w.cueRating || ''
  )}</select></label>
  </div>
- <label id="noVisual">不用图示的原因（可选）<input id="guideNoVisual" value="${esc(w.textOnlyReason)}" maxlength="300" placeholder="如目标被遮挡，需先澄清"></label></div>
- <label>首选组合<input id="guidePreferred" maxlength="100" value="${esc(w.preferred)}" placeholder="如语音＋箭头"></label>
+ </div>
  <div><b>目标细步骤</b><div id="guideTargets">${targetsHtml || '<small>尚无细标，可以先存草稿，添加细标后再关联。</small>'}</div></div>
  <label>提醒依据<textarea rows="2" maxlength="1000" id="guideReason" placeholder="何时、为什么需要提醒">${esc(w.reason)}</textarea></label>
  <label>停止条件<input id="guideStop" maxlength="600" value="${esc(w.stopWhen)}" placeholder="何时不再需要这条提示"></label>
  ${tick('guideCut', '片尾仍有效，标记为截断', w.truncated)}
+ <details class="nodeProperties" ${S.reviewMode || !w.preferred ? 'open' : ''}><summary>补充说明与首选组合</summary>
+ <label id="noVisual">不用图示的原因（可选）<input id="guideNoVisual" value="${esc(w.textOnlyReason)}" maxlength="300" placeholder="如目标被遮挡，需先澄清"></label>
+ <label>首选组合<input id="guidePreferred" maxlength="100" value="${esc(w.preferred)}" placeholder="如语音＋箭头"></label>
+ </details>
  <small id="guideMissing"></small></div>
  <div class="foot"><button id="save">保存草稿</button><button class="primary" id="confirm">${icon('check', 15)}确认提示</button></div>`;
   const tracked = !!w.cueTrack?.length;

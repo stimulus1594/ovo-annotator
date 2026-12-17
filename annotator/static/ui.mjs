@@ -2,6 +2,7 @@ const paths = {
   folder: 'M3 5h7l2 2h9v12H3ZM3 10h18',
   panel: 'M3 4h18v16H3zM10 4v16m-4-11h1m-1 3h1',
   hierarchy: 'M4 3h5v5H4zM6.5 8v11H14m-7.5-8H14M14 8.5h6v5h-6zM14 16.5h6v5h-6z',
+  link: 'M10 14l4-4m-5-1 4-4a4.25 4.25 0 0 1 6 6l-3 3m-1 1-4 4a4.25 4.25 0 0 1-6-6l3-3',
   graph: 'M3 3h6v5H3zM3 16h6v5H3zM15 9.5h6v5h-6zM9 5.5h3v13H9M12 12h3',
   locate:
     'M4 12a8 8 0 1 1 16 0 8 8 0 0 1-16 0M12 1v5m0 12v5M1 12h5m12 0h5M10 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0',

@@ -79,6 +79,13 @@ export async function openLibrary() {
   });
   return dbCall('info', 'getAll');
 }
+// A single source slot is replaced atomically. Keep it out of the video library
+// and the annotation keys so a failed write never replaces a saved draft.
+const datasetKey = 'ovo:last-dataset';
+export const rememberDataset = (source) => dbCall('media', 'put', { id: datasetKey, source });
+export async function previousDataset() {
+  return (await dbCall('media', 'get', datasetKey))?.source;
+}
 export async function importVideo(file, duration) {
   const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
   const sha256 = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');

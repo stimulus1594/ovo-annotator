@@ -520,11 +520,22 @@ export function player(S, callbacks) {
           .join('')}</div>`;
       })
       .join('');
-    bind($('bars'), '[data-guide-block]', (el) => callbacks.guide(el.dataset.guideBlock));
-    bind($('bars'), '[data-block]', (el) => callbacks.select(el.dataset.block));
-    bind($('bars'), '[data-visual]', (el) =>
-      callbacks.selectVisual(el.dataset.visual, +el.dataset.keyTime)
-    );
+    // Navigating a review must keep the active form on screen.
+    bind($('bars'), '[data-guide-block]', (el) => {
+      const id = el.dataset.guideBlock;
+      if (callbacks.reviewing()) seek(guides.find((e) => e.id === id)?.start);
+      else callbacks.guide(id);
+    });
+    bind($('bars'), '[data-block]', (el) => {
+      const id = el.dataset.block;
+      if (callbacks.reviewing()) seek(S.doc.events.find((e) => e.id === id)?.start);
+      else callbacks.select(id);
+    });
+    bind($('bars'), '[data-visual]', (el) => {
+      const t = +el.dataset.keyTime;
+      if (callbacks.reviewing()) seek(t);
+      else callbacks.selectVisual(el.dataset.visual, t);
+    });
     ruler();
     range();
     tick();

@@ -42,6 +42,12 @@ def dialogue(speaker):
 brief = (Path(__file__).parent / "prompts" / "Astra_交互指导标注Prompt.md").read_text(
     encoding="utf-8-sig"
 )
+# Both video profiles share the same label guidance. The transcription-only
+# profile never receives instructions for generating task nodes.
+STEP_LANGUAGE = brief[
+    brief.index("### 参照 HoloAssist") : brief.index("### 节点字段与依赖")
+].strip()
+
 # Keep the evidence and evaluation rules. The desktop owns I/O, case routing, and serialization.
 instructions = (
     """你是第一视角交互指导基准的离线标注员兼质检员。只处理当前匿名案例的选段。
@@ -57,6 +63,7 @@ instructions = (
 ## 6　当前软件的候选输出
 只返回 schema 约束的一个 JSON 对象，交付文件由软件生成。不确定的文字留空，不确定的数字用允许的 null。
 不得填充目录名或示例信息。无证据则相应列表留空，不强造内容。
+steps[].action 用可复用的中文动宾短语，具体过程和画面细节写入 events[].observation。生成 ID 前先合并同一结果的连续尝试，再核对所有引用。
 steps 中 S01 等阶段的 parent_id 为 G，F01 等细步骤的 parent_id 指向阶段。时间段非空且阶段覆盖细步骤。
 gates 为必要前置的二维数组，外层 AND、内层 OR，只能引用不同的 F 编号，不得循环，空数组表示无前置。阶段 gates 留空。
 events 每条为可观察证据 V001 等。frame_pts_s 只能引用输入帧时间，不确定时为 null。用户原话编号 U001 等，引用话语事件用 LU001。

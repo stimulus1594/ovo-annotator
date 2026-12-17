@@ -215,8 +215,7 @@ header .ghost {
   text-overflow: ellipsis;
 }
 main {
-  max-width: 1920px;
-  margin: auto;
+  width: 100%;
   padding: 0 var(--pad) var(--g);
 }
 .topbar {
@@ -1514,7 +1513,6 @@ dialog.lab {
   padding: 12px 15px;
 }
 .facts small,
-.branch small,
 .record small {
   display: block;
   font-size: 11px;
@@ -1525,68 +1523,6 @@ dialog.lab {
   font-weight: 620;
   color: #2a3854;
   overflow-wrap: anywhere;
-}
-.rootGoal {
-  color: white;
-  padding: 12px 16px;
-  font-weight: 600;
-  background: #273450;
-  border-radius: 8px;
-}
-.branches {
-  max-height: 410px;
-  overflow: auto;
-  scrollbar-width: thin;
-  padding: 5px 5px 5px 0;
-}
-.subtree {
-  margin-top: 6px;
-}
-.subtree > div {
-  padding-left: 18px;
-  margin: 7px 0 12px 14px;
-  border-left: 1px solid #cbd2de;
-}
-.branch {
-  width: 100%;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  white-space: normal;
-  height: auto;
-  padding: 7px 13px;
-  text-align: left;
-  margin: 5px 0;
-  gap: 5px;
-  position: relative;
-}
-.branch.fine:before {
-  content: '';
-  position: absolute;
-  width: 19px;
-  left: -19px;
-  border-top: 1px solid #cbd2de;
-}
-.branch.coarse {
-  background: #f0f1fc;
-  border-color: transparent;
-}
-.branch.sel {
-  border-color: var(--main);
-  box-shadow: 0 0 0 1px var(--main) inset;
-}
-.branch b {
-  font-weight: 600;
-  margin-right: 11px;
-}
-.branch small {
-  font: 11px var(--mono);
-  display: inline-block;
-}
-.branch em {
-  font-style: normal;
-  font-size: 11px;
-  width: 100%;
-  color: #64718a;
 }
 .status {
   font-weight: 530;
@@ -1619,8 +1555,7 @@ dialog.lab {
   color: #727989;
   background: #ececf0;
 }
-.record,
-.clause {
+.record {
   border: 1px solid #e3e7ef;
   background: white;
   border-radius: 8px;
@@ -1638,8 +1573,7 @@ dialog.lab {
   min-width: 80px;
   overflow-wrap: anywhere;
 }
-.record button:not(.jump),
-.clause button {
+.record button:not(.jump) {
   height: 27px;
   font-size: 11px;
   padding: 0 8px;
@@ -1724,9 +1658,6 @@ dialog.lab {
   }
   .labtabs button {
     height: 32px;
-  }
-  .branches {
-    max-height: 230px;
   }
 }
 @media (max-width: 690px) {
@@ -1879,68 +1810,6 @@ dialog.lab {
 .flowGate.lost span {
   color: #bf3a2d;
 }
-.treeLogic {
-  width: calc(100% - 20px);
-  margin: 0 0 5px 20px;
-  padding: 5px 10px;
-  gap: 9px;
-  height: auto;
-  border-color: var(--gate-border);
-  color: var(--gate-ink);
-  text-align: left;
-  font-size: 12px;
-}
-.treeLogic strong {
-  background: var(--gate-bg);
-  border-radius: 5px;
-  padding: 2px 6px;
-  min-width: 44px;
-  text-align: center;
-}
-.treeLogic span {
-  flex: 1;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.treeLogic small {
-  font-size: 11px;
-}
-.gateInfo,
-.gateInputs {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.gateInputs {
-  margin-top: 8px;
-}
-.gateInputs button {
-  padding: 4px 10px;
-  font-size: 12px;
-  height: auto;
-  white-space: normal;
-}
-.gateInputs button:before {
-  content: '';
-  width: 7px;
-  height: 7px;
-  background: #94a1b3;
-  border-radius: 50%;
-}
-.gateInputs button.met:before {
-  background: #14937e;
-}
-.gateInputs button.lost:before {
-  background: #d84e40;
-}
-.flowSummary {
-  flex-wrap: wrap;
-}
-.flowSummary .flex {
-  flex-basis: 240px;
-  overflow-wrap: anywhere;
-}
 #logicDemo [aria-disabled] {
   cursor: default;
 }
@@ -2060,15 +1929,11 @@ dialog.lab {
   flex-direction: column;
   min-height: 0;
   color: var(--ink);
-  --rail: #d6dcea;
   --inset: 15px;
 }
 .liveTree .head {
   padding: 0 var(--inset);
   gap: 6px;
-}
-.liveTree .head h2 {
-  font-size: 16px;
 }
 #followTree {
   height: 27px;
@@ -2095,7 +1960,7 @@ dialog.lab {
   padding: 3px;
   background: #f1f3f8;
   border-radius: 8px;
-  margin: 0 var(--inset) 12px;
+  min-width: 0; flex: 1;
 }
 .treeModes button {
   flex: 1;
@@ -2114,12 +1979,17 @@ dialog.lab {
   color: #323d5e;
   font-weight: 620;
 }
+.liveTree .head { container-type: inline-size; }
+@container (max-width: 250px) {
+  .treeModes svg, #followTree svg { display: none; }
+  .treeModes button { font-size: 12px; }
+  #followTree { padding-inline: 5px; }
+}
 #liveGoal {
   margin: 0 var(--inset);
-  padding: 11px 12px 12px;
-  border-radius: 9px;
-  background: #25324e;
-  color: #fff;
+  padding: 5px 0 8px;
+  border-top: 1px solid var(--line);
+  color: #303d59;
 }
 #liveGoal div,
 .checkTitle {
@@ -2130,11 +2000,11 @@ dialog.lab {
 }
 #liveGoal small,
 #liveGoal span {
-  color: #c1cce4;
+  color: #64718a;
   font-size: 11px;
 }
 #liveGoal b {
-  margin-top: 5px;
+  margin-top: 1px;
   display: -webkit-box;
   overflow: hidden;
   overflow-wrap: anywhere;
@@ -2144,63 +2014,107 @@ dialog.lab {
   font-weight: 540;
 }
 #liveBranches {
+  display: flex;
   flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border-top: 1px solid #edf0f6;
+}
+.paneTitle { display: none; }
+.taskPane {
+  flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: #ccd1e1 transparent;
   overflow-anchor: none;
-  padding: 4px var(--inset) 12px;
+  padding: 0;
+  background: white;
 }
 #liveBranches .empty {
   font-size: 12px;
   padding: 30px 0;
 }
-#liveAdd {
+#liveAdd, #graphAdd {
   color: var(--main);
   margin: 12px auto 0;
   height: 30px;
 }
-.liveBranch {
-  margin-top: 9px;
+/* Ordered hierarchy. The graph has its own independent scrollable canvas. */
+.stageList {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  gap: 10px;
+  padding: 8px 9px 12px;
+  grid-template-columns: minmax(0, 1fr);
 }
-.stageLine {
+.liveBranch {
+  --phase: #4455a9;
+  --wash: #f2f4ff;
+  --edge: #c7cff6;
+  position: relative;
+  background: var(--wash);
+  border: 1px solid var(--edge);
+  border-left: 3px solid var(--phase);
+  border-radius: 10px;
+  padding: 0 6px 5px;
+  min-width: 0;
+}
+.liveBranch[data-hue="1"] { --phase: #0c726b; --wash: #eaf8f4; --edge: #afdfd3; }
+.liveBranch[data-hue="2"] { --phase: #975014; --wash: #fff6e7; --edge: #f0d2a3; }
+.liveBranch[data-hue="3"] { --phase: #834883; --wash: #fbf1fa; --edge: #e4bfe2; }
+.liveBranch[data-hue="4"] { --phase: #256798; --wash: #edf7ff; --edge: #b0d6ef; }
+.liveBranch[data-hue="5"] { --phase: #97425d; --wash: #fff1f3; --edge: #e9bbc7; }
+.liveBranch[data-hue="none"] {
+  --phase: #59677f; --wash: #f4f6fa; --edge: #aab6c9;
+  border-style: dashed;
+}
+.liveBranch:has(.fold[aria-expanded=false]) { padding-bottom: 0; }
+.liveBranch .stageLine {
   display: flex;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  min-height: 37px;
   align-items: center;
-  border-radius: 7px;
-  background: #f0f1fd;
-  padding-right: 8px;
-  min-height: 35px;
-  font-size: 13px;
-  color: #3b4870;
+  padding-left: 3px;
+  color: var(--phase);
+  background: var(--wash);
+  border-radius: 8px;
 }
 .stageLine button {
-  border: none;
-  background: transparent;
-  height: 35px;
+  border: 0;
   color: inherit;
   padding: 0;
+  height: auto;
+  min-height: 30px;
+  background: transparent;
+  gap: 7px;
+  border-radius: 5px;
 }
-.stageLine .fold {
-  width: 29px;
-  flex-shrink: 0;
-  color: #676c93;
+.stageLine button:hover { background: #ffffffc9; }
+.stageLine .fold { flex: none; width: 23px; }
+.stageName { flex: 1; min-width: 0; }
+.stageName .liveLabel {
+  white-space: normal;
+  font-size: 13px;
+  line-height: 1.35;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
 }
-.stageLine button:hover,
-.jumpLink:hover {
-  color: var(--main);
-}
-.stageName {
-  flex: 1;
-  min-width: 0;
-  justify-content: space-between;
+.stageNumber {
+  padding: 3px 4px;
+  color: #fff;
+  background: var(--phase);
+  border-radius: 5px;
+  font: 600 11px var(--mono);
 }
 .stageName small {
-  font-size: 11px;
-  letter-spacing: 0;
-  font-family: var(--mono);
-  color: #637093;
+  color: var(--phase);
+  font: 500 11px var(--mono);
 }
 .liveChildren {
   position: relative;
@@ -2212,7 +2126,7 @@ dialog.lab {
   left: 13px;
   top: 0;
   bottom: 18px;
-  border-left: 1.5px solid var(--rail);
+  border-left: 1.5px solid var(--edge);
 }
 .liveChildren > small {
   display: block;
@@ -2236,10 +2150,10 @@ dialog.lab {
   position: absolute;
   left: -4px;
   width: 9px;
-  border-top: 1.5px solid var(--rail);
+  border-top: 1.5px solid var(--edge);
 }
 .liveChildren > button:hover {
-  background: #f4f5fb;
+  background: #ffffffca;
 }
 .liveLabel {
   min-width: 0;
@@ -2327,6 +2241,122 @@ dialog.lab {
   color: #bb3528;
   background: #fff0ed;
 }
+.liveChildren .liveStep.treeSelected,
+.liveChildren .liveStep[aria-pressed=true] {
+  background: white;
+  color: var(--phase);
+  box-shadow: inset 0 0 0 1.5px var(--phase);
+}
+.liveChildren .liveStep.liveNow { background: #fff; color: var(--phase); }
+.liveChildren .liveRelated { padding-right: 4px; }
+.liveChildren .liveRelated .liveLabel { white-space: nowrap; }
+.liveChildren .liveLogic:hover { background: var(--gate-bg); }
+.showGraph #liveGoal { display: none; }
+#dependencyPane {
+  margin: 0;
+  padding: 0;
+  background:
+    radial-gradient(#dce1eb 1px, transparent 1px) 0 0 / 15px 15px,
+    #f8faff;
+}
+.verticalGraph {
+  position: relative;
+  margin-inline: auto;
+}
+.verticalGraph button {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  height: 60px;
+  width: 112px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 6px;
+  font-size: 12px;
+}
+.verticalGraph .verticalStep {
+  width: var(--step-width);
+}
+.verticalGraph .verticalStep b {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.verticalGraph .status {
+  padding: 2px 6px;
+  font-size: 10px;
+}
+.verticalGraph .liveLogic {
+  width: 60px;
+  border: 0;
+  background: none;
+  isolation: isolate;
+  gap: 1px;
+}
+.verticalGraph .liveLogic:before {
+  position: absolute;
+  content: '';
+  inset: 8px;
+  transform: rotate(45deg);
+  background: var(--gate-bg);
+  border: 1px solid var(--gate-border);
+  border-radius: 6px;
+  z-index: -1;
+}
+.verticalGraph .liveLogic b {
+  border: 0;
+  background: none;
+  padding: 0;
+}
+.verticalGraph .liveLogic small {
+  font-size: 10px;
+  color: var(--gate-ink);
+}
+.verticalGraph .liveLogic.met small {
+  color: #087965;
+}
+.verticalGraph .liveLogic:hover:before,
+.verticalGraph .liveLogic[aria-pressed='true']:before {
+  border: 2px solid var(--gate-ink);
+}
+.liveChildren .liveLogic[aria-pressed='true'] {
+  background: var(--gate-bg);
+}
+
+.verticalStep small {
+  color: #707c93;
+  font-size: 10.5px;
+  line-height: 1.3;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.verticalStep[aria-pressed='true'] {
+  border: 2px solid var(--main);
+  box-shadow: 0 0 0 3px #575ce226;
+}
+.flowLines {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.flowLines .wire { color: #8495a9; cursor: pointer; }
+.flowLines .wire.trace { color: #407d98; }
+.flowLines .wire.cross path:nth-child(2) { stroke-dasharray: 5 3; }
+.flowLines .wireHit { pointer-events: stroke; }
+.flowLines .wire path:last-child { pointer-events: fill; }
+.nodeWorking .flowLines .wire path { pointer-events: none; }
+.flowLines .wire:is(:hover, :focus-visible, [aria-pressed=true]) { color: var(--main); }
+.flowLines .wire:is(:hover, :focus-visible, [aria-pressed=true]) path:nth-child(2) { stroke-width: 3; }
 #liveEvidence {
   padding: 12px var(--inset) 14px;
   border-top: 1px solid var(--line);
@@ -2388,74 +2418,6 @@ dialog.lab {
 .conditionChips .bad {
   color: #c73e31;
 }
-#liveBranches.mapOpen {
-  margin: 10px 0 0;
-  padding: 0;
-  background:
-    radial-gradient(#dce1eb 1px, transparent 1px) 0 0 / 15px 15px,
-    #f8faff;
-}
-.verticalGraph {
-  position: relative;
-  margin-inline: auto;
-}
-.verticalGraph button {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  height: 60px;
-  width: 112px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 5px 6px;
-  font-size: 12px;
-}
-.verticalGraph .verticalStep b {
-  display: block;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.verticalGraph .status {
-  padding: 2px 6px;
-  font-size: 10px;
-}
-.verticalGraph .liveLogic {
-  width: 60px;
-  border: 0;
-  background: none;
-  isolation: isolate;
-  gap: 1px;
-}
-.verticalGraph .liveLogic:before {
-  position: absolute;
-  content: '';
-  inset: 8px;
-  transform: rotate(45deg);
-  background: var(--gate-bg);
-  border: 1px solid var(--gate-border);
-  border-radius: 6px;
-  z-index: -1;
-}
-.verticalGraph .liveLogic b {
-  border: 0;
-  background: none;
-  padding: 0;
-}
-.verticalGraph .liveLogic small {
-  font-size: 10px;
-  color: var(--gate-ink);
-}
-.verticalGraph .liveLogic.met small {
-  color: #087965;
-}
-.verticalGraph .liveLogic:hover:before,
-.verticalGraph .liveLogic[aria-pressed='true']:before {
-  border: 2px solid var(--gate-ink);
-}
-.liveChildren .liveLogic[aria-pressed='true'] {
-  background: var(--gate-bg);
-}
 @media (min-width: 881px) and (max-width: 1170px) {
   .liveTree {
     --inset: 10px;
@@ -2516,21 +2478,9 @@ dialog.lab {
   .liveTree {
     --inset: 11px;
   }
-  .treeModes {
-    margin-bottom: 8px;
-  }
-  .liveChildren > button {
-    height: 30px;
-  }
-  .liveBranch {
-    margin-top: 6px;
-  }
   #liveGoal,
   #liveEvidence {
     padding-block: 8px;
-  }
-  .liveChildren:before {
-    bottom: 15px;
   }
   .liveLabel {
     font-size: 12px;
@@ -2618,18 +2568,6 @@ dialog.lab {
   .liveTree .head {
     min-height: 39px;
   }
-  .treeModes {
-    position: absolute;
-    right: 116px;
-    margin: 3px 0;
-    gap: 0;
-  }
-  .treeModes button {
-    height: 25px;
-    width: 33px;
-    font-size: 0;
-    gap: 0;
-  }
   #liveGoal {
     padding: 5px 9px;
     display: flex;
@@ -2651,9 +2589,6 @@ dialog.lab {
     max-height: 38px;
     margin-top: 0;
   }
-  #liveBranches.mapOpen {
-    margin-top: 3px;
-  }
 }
 
 /* Dataset navigation stays separate from the live behavior tree. */
@@ -2672,7 +2607,7 @@ dialog.lab {
 #videos {
   max-width: min(31vw, 440px);
 }
-.topbar:has(#astraCheck:not([hidden])) #videos {
+.topbar:has(#workModes:not([hidden])) #videos {
   max-width: 124px;
 }
 #showCases[aria-expanded='true'] {
@@ -2884,17 +2819,138 @@ dialog.lab {
   text-align: center;
   overflow-wrap: anywhere;
 }
-.caseSheet {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
+/* Inline review pages share the sidebar and keep the player visible. */
+#workModes {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid #dbe0ec;
+  border-radius: 10px;
+  background: #e8ebf3;
+}
+#workModes button {
+  min-width: 76px;
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  font-size: 14px;
+  color: #424f68;
+  font-weight: 560;
+}
+#workModes button:hover {
+  background: #ffffffa1;
+}
+#workModes button[aria-pressed='true'] {
+  color: white;
+  background: var(--main);
+  box-shadow: 0 1px 4px #3237ac26;
+  font-weight: 650;
+}
+#workModes[hidden] + .modeSpacer {
+  display: none;
+}
+@media (max-width: 1120px) {
+  #workModes button {
+    min-width: 53px;
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+}
+@media (min-width: 881px) and (max-width: 974px) {
+  .topbar:has(#workModes:not([hidden])) :is(#upload, #chooseDirectory, #export, #videos) > svg:first-child {
+    display: none;
+  }
+  #trackMode {
+    width: 82px;
+  }
+}
+@media (max-width: 880px) {
+  #workModes {
+    order: 1;
+    width: 100%;
+  }
+  #workModes button {
+    flex: 1;
+  }
+}
+#pagePending {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 12px;
+  background: #fff7e5;
+  color: #8d4d18;
+  font-size: 12px;
+}
+#pagePending button {
+  height: 25px;
+  font-size: inherit;
+}
+#deskBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  font-size: 13px;
+}
+.deskScroll {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+  padding: 12px;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+#deskBody button:not(.jumpMissing, .choice, [data-cap]) {
+  padding-inline: 7px;
+  height: 30px;
+  font-size: 12px;
+}
+#deskBody .foot {
+  padding: 10px 12px;
+}
+#deskBody .foot button {
+  height: 35px;
+  font-size: 13px;
+}
+#deskBody summary {
+  color: #515f7b;
+  font-size: 12px;
+  cursor: pointer;
+  padding-block: 5px;
+}
+#deskBody h3 {
+  font-size: 14px;
+}
+#deskBody p,
+#deskBody small {
+  font-size: 12px;
+  color: #57647b;
+}
+.caseSheet > section:not(:first-child) {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.caseSheet section > :is(label, .row, .checks),
+.caseSheet details > label {
+  margin-block: 10px;
+}
+.caseSheet .checks label:focus-within {
+  background: var(--pale);
+  border-radius: 5px;
+}
+.caseSheet .checks label,
+.caseSheet label {
+  scroll-margin-block: 12px;
 }
 .caseSheet section {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.caseSheet .record {
-  font-size: 12px;
 }
 .caseSheet input[type='checkbox'] {
   width: auto;
@@ -2914,6 +2970,8 @@ dialog.lab {
   margin: 0;
 }
 .caseSheet .jumpMissing {
+  display: inline-flex;
+  max-width: 100%;
   color: var(--tone);
   font-size: 12px;
   margin: 0 4px 4px 0;
@@ -2939,7 +2997,7 @@ dialog.lab {
 }
 @media (min-width: 1230px) {
   .work.withCases:not(.noTree) {
-    grid-template-columns: clamp(207px, 16vw, 290px) clamp(213px, 17vw, 320px) minmax(0, 1fr) clamp(
+    grid-template-columns: clamp(207px, 16vw, 290px) clamp(235px, 18.5vw, 340px) minmax(0, 1fr) clamp(
         290px,
         22vw,
         430px
@@ -3028,9 +3086,6 @@ dialog.lab {
     height: auto;
     min-height: unset;
   }
-  .caseSheet {
-    grid-template-columns: 1fr;
-  }
 }
 @media (max-width: 650px) {
   .topbar #videos {
@@ -3054,57 +3109,31 @@ dialog.lab {
   }
 }
 
-/* Evidence review. Keep the preview and transport visible while scrolling long forms. */
-dialog.lab.auditDialog {
-  width: min(1230px, 96vw);
+/* Audit uses the main timeline for playback and frame stepping. */
+.auditNav {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
 }
-.auditDialog .labtabs {
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.auditGrid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.01fr) minmax(0, 1fr);
-  gap: 18px;
+.auditNav select {
+  flex: 1;
+  height: 32px;
+  font-weight: 600;
 }
 .auditGrid > section {
   min-width: 0;
 }
-.auditGrid > section:first-child {
-  position: sticky;
-  align-self: start;
-  top: 0;
-}
-.auditPreview {
-  position: relative;
-  background: #11141b;
-  border-radius: 8px;
-  overflow: hidden;
-  aspect-ratio: 16/9;
-}
-.auditPreview video,
-.auditPreview canvas {
-  width: 100%;
-  height: 100%;
-  position: absolute;
-  inset: 0;
-  object-fit: contain;
-}
-.auditPreview canvas {
-  touch-action: none;
-  cursor: crosshair;
-}
 .auditTransport {
-  padding: 8px 0;
+  padding-bottom: 10px;
   justify-content: space-between;
   flex-wrap: wrap;
+  gap: 4px;
 }
 .auditTransport b {
-  font: 13px var(--mono);
+  font: 12px var(--mono);
 }
 .auditEntries {
   overflow-y: auto;
-  max-height: 23vh;
+  max-height: min(158px, 19vh);
   padding: 4px 0;
 }
 .auditEntries button.choice {
@@ -3128,7 +3157,7 @@ dialog.lab.auditDialog {
   flex-wrap: wrap;
 }
 .auditPicks {
-  max-height: 114px;
+  max-height: 190px;
   overflow: auto;
 }
 .auditPicks label,
@@ -3166,22 +3195,136 @@ dialog.lab.auditDialog {
   min-width: 0;
   flex: 1;
 }
-#auditForm {
-  max-height: calc(87vh - 145px);
-  min-height: 350px;
-  overflow: auto;
-  position: relative;
-  gap: 11px;
+/* An option with a long description needs a whole line in the review rail. */
+.auditGrid .auditPicks > label {
+  flex: 1 1 100%;
+  align-items: flex-start;
+  line-height: 1.55;
+  font-size: 13px;
+  padding: 7px;
+  border-radius: 6px;
 }
-#auditForm small {
+.auditGrid .auditPicks > label:has(.p_modes) {
+  flex: 0 1 auto;
+}
+.auditGrid .auditPicks input {
+  margin: 2px 3px 0 0;
+}
+.proofGroup {
+  min-width: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.proofHeading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.proofHeading span, .proofEmpty {
+  color: #56647d;
+  font-size: 12px;
+}
+.proofHeading button {
+  margin-left: auto;
+}
+.proofGroup input[type=search], .proofEmpty {
+  margin-top: 6px;
+}
+.proofGroup input[type=search]:not([hidden]) + .proofList {
+  overflow-y: auto;
+  max-height: clamp(218px, 33vh, 410px);
+  scrollbar-width: thin;
+  scroll-padding: 6px;
+}
+.proofRow {
+  background: #fafbfe;
+  margin-top: 7px;
+  border: 1px solid #dde3ee;
+  border-radius: 8px;
+}
+.proofRow:has(:checked) {
+  background: #f1f4ff;
+  border-color: #a5afee;
+}
+.proofRow:focus-within {
+  border-color: var(--main);
+}
+.auditGrid .proofRow label {
+  display: block;
+  padding: 9px 10px;
+  cursor: pointer;
+  line-height: 21px;
+}
+.auditGrid .proofRow input[type=checkbox] {
+  vertical-align: middle;
+  margin: 0 7px 1px 0;
+  width: 16px;
+  height: 16px;
+}
+.proofMeta {
+  font-size: 12px;
+  color: #475675;
+}
+.proofMeta strong {
+  font: 600 12px var(--mono);
+  color: #2d3d65;
+}
+.proofText {
+  display: block;
+  clear: both;
+  margin-top: 5px;
+  font-size: 14px;
+  font-weight: 450;
+  line-height: 1.6;
+  color: #17243b;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
+  user-select: text;
+}
+#deskBody .proofRow button.proofTime {
+  display: inline-flex;
+  float: right;
+  height: 25px;
+  margin: 7px 8px 0 3px;
+  font: 600 12px var(--mono);
+  padding: 0 5px;
+  gap: 4px;
+  border-color: #d9e0f4;
+  color: #3747bb;
+}
+.proofWarning {
+  color: #a73220;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0 10px 8px;
+}
+#auditForm {
+  margin-top: 6px;
+  gap: 11px;
+  background: white;
+  border: 0;
+  padding: 0;
+}
+#auditForm :is(.row, .minirow),
+#auditBody > .row {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+#auditForm .row label {
+  flex-basis: 100px;
 }
 .auditButtons {
   position: sticky;
-  bottom: -14px;
+  bottom: -12px;
+  z-index: 1;
   background: white;
   padding: 8px 0;
+  gap: 4px;
   border-top: 1px solid var(--line);
+}
+#deskBody .auditButtons button {
+  flex: 1;
+  padding-inline: 3px;
 }
 .ruleBox {
   flex: 1;
@@ -3205,7 +3348,7 @@ dialog.lab.auditDialog {
 }
 .capGrid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 11px;
   margin: 15px 0;
 }
@@ -3234,9 +3377,6 @@ dialog.lab.auditDialog {
 .capGrid small {
   font-size: 12px;
 }
-.auditDialog .modalBody {
-  overflow: visible;
-}
 .astraPrompt {
   font-size: 12px;
   line-height: 1.65;
@@ -3254,13 +3394,13 @@ dialog.lab.auditDialog {
   display: none;
 }
 @media (max-width: 1400px) {
-  .topbar:has(#astraCheck:not([hidden])) {
+  .topbar:has(#workModes:not([hidden])) {
     gap: 5px;
   }
-  .topbar:has(#astraCheck:not([hidden])) button {
+  .topbar:has(#workModes:not([hidden])) button {
     padding-inline: 7px;
   }
-  .topbar:has(#astraCheck:not([hidden])) #showCases span {
+  .topbar:has(#workModes:not([hidden])) #showCases span {
     display: none;
   }
 }
@@ -3275,19 +3415,6 @@ dialog.lab.auditDialog {
     font-size: 14px;
   }
 }
-@media (max-width: 790px) {
-  .capGrid,
-  .auditGrid {
-    grid-template-columns: 1fr;
-  }
-  .auditGrid > section:first-child {
-    position: relative;
-  }
-  #auditForm {
-    max-height: none;
-  }
-}
-
 .predictionPanel {
   border: 1px solid #dadefb;
   padding: 14px;
@@ -3574,4 +3701,712 @@ body > #toast {
 }
 .guideBar #guideMode[aria-pressed='true'] b {
   background: white;
+}
+
+/* Direct manipulation in the main dependency diagram. */
+.liveTree #liveEvidence {
+  padding: 7px 11px;
+  max-height: 35%;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.liveTree #liveEvidence:has([data-rule-form]) { max-height: 52%; }
+.liveTree #liveEvidence p { max-height: 42px; margin-top: 3px; }
+#liveEvidence .nearGroup {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+.nearGroup > span {
+  font-size: 12px;
+  color: #627089;
+  flex: none;
+}
+.nearGroup .conditionChips { min-width: 0; }
+#liveEvidence .ruleProgress { justify-content: flex-start; }
+#liveEvidence .ruleProgress > span { margin-right: auto; }
+#liveEvidence [data-rule=toggle], #liveEvidence [data-rule=review] {
+  font-size: 12px;
+  height: 26px;
+  padding: 0 7px;
+}
+#liveEvidence .ruleProgress { flex-wrap: wrap; }
+#liveEvidence .ruleDesc { font-size: 12px; }
+#liveEvidence p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.ruleTitle, .ruleBtns, .ruleProgress {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.ruleTitle b {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ruleTitle span, .ruleProgress {
+  font-size: 11px;
+  color: #626f88;
+}
+.ruleBefore {
+  color: var(--dim);
+  font-size: 11px;
+  margin-top: 5px;
+}
+.ruleDesc {
+  color: #4c5976;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  margin: 4px 0;
+}
+.ruleBtns {
+  margin-top: 7px;
+  flex-wrap: wrap;
+}
+.ruleBtns button {
+  padding: 0 6px;
+  height: 28px;
+  font-size: 12px;
+  flex: 1;
+}
+.ruleProgress {
+  margin-top: 5px;
+  min-height: 21px;
+  justify-content: space-between;
+}
+.ruleProgress .jumpLink {
+  height: 21px;
+}
+.conditionChips button[aria-pressed='true'] {
+  color: var(--main);
+  background: var(--pale);
+  border-color: #9397eb;
+}
+[data-rule-form] label {
+  font-size: 12px;
+}
+[data-rule-form] input:not([type='range']) {
+  padding: 4px 6px;
+  height: 30px;
+  margin: 2px 0 4px;
+}
+@media (max-width: 650px) {
+  .work:not(.noTree) .liveTree { height: 525px; }
+}
+@media (min-width: 651px) and (max-width: 880px) {
+  .work:has(#deskBody):not(.noTree) {
+    grid-template-columns: minmax(0, 1fr) 280px;
+    grid-template-rows: minmax(270px, auto) auto 430px;
+    grid-template-areas: 'video list' 'timeline list' 'tree tree';
+  }
+  .work.withCases:has(#deskBody):not(.noTree) {
+    grid-template-areas: 'video list' 'timeline list' 'tree catalog';
+  }
+  .work.withCases:has(#deskBody) .casePanel {
+    height: 100%;
+  }
+  .work:has(#deskBody) #side {
+    min-height: 520px;
+    contain: size;
+  }
+}
+@media (max-width: 650px) {
+  .work:has(#deskBody) .viewer {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    max-height: 40dvh;
+  }
+  .work:has(#deskBody) #side {
+    max-height: 58dvh;
+  }
+}
+
+#resumeCase {
+  max-width: 560px;
+  margin: 12vh auto;
+  padding: 28px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+#resumeCase p {
+  margin-top: 10px;
+  color: #4c5971;
+}
+#resumeAccess {
+  margin-top: 18px;
+}
+
+/* Annotation-backed editing in the live tree. */
+#nodeActions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 0 var(--inset) 8px;
+  gap: 4px;
+}
+#nodeActions button {
+  flex: 1 1 auto;
+  height: 29px;
+  gap: 4px;
+  padding: 0 4px;
+  color: #354361;
+  font-size: 12px;
+  border-radius: 7px;
+  background: #fcfdff;
+}
+#nodeActions svg {
+  width: 14px;
+  height: 14px;
+}
+#nodeActions button:hover,
+#nodeActions button[aria-pressed="true"],
+#nodeActions button[aria-expanded="true"] {
+  background: var(--pale);
+  color: #3f45bf;
+  border-color: #b7baf0;
+}
+#nodeActions #deleteNode:enabled:hover {
+  color: #b32424;
+  background: #fff0eb;
+  border-color: #ffc7c3;
+}
+#nodeOperation {
+  flex: none;
+  margin: 0 var(--inset) 8px;
+  padding: 9px 10px;
+  background: #f1f4ff;
+  border: 1px solid #d5dbfa;
+  color: #31436b;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.55;
+  max-height: 41%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.nodeChoices {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 7px;
+}
+.nodeChoices button {
+  font-size: 12px;
+  min-width: 0;
+  flex: 1 1 auto;
+  height: 27px;
+  padding: 0 6px;
+}
+.nodeChoices.nodeKinds {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.nodeKinds [data-node-action="cancel"] {
+  grid-column: 1 / -1;
+}
+.nodeChoices [data-node-action="cancel"] {
+  background: transparent;
+  color: #4b5584;
+  border-color: #c0c9ef;
+}
+.nodeWorking #liveEvidence, .nodeWorking #liveGoal, #liveEvidence:empty {
+  display: none;
+}
+#liveBranches .chosenInput {
+  color: #363aaf;
+  background: #edefff;
+  outline: 1.5px solid #666ee5;
+  outline-offset: -1px;
+}
+#liveBranches .chosenTarget {
+  outline: 2px dashed var(--main);
+  outline-offset: 1px;
+}
+.nodeWorking #liveBranches button[data-live-event],
+.nodeWorking #liveBranches button[data-live-gate] {
+  cursor: crosshair;
+}
+#hierarchyPane .liveStep {
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  gap: 5px;
+  padding-inline: 3px;
+}
+.treeGrip {
+  height: 24px;
+  width: 16px;
+  flex: none;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+  color: var(--phase);
+}
+.treeGrip::before {
+  content: '';
+  width: 8px;
+  height: 13px;
+  background: radial-gradient(circle, currentColor 1px, transparent 1.4px) 0 0 / 4px 4px;
+  opacity: .54;
+}
+.liveStep:hover .treeGrip::before { opacity: 1; }
+#hierarchyPane .movingStep { cursor: grabbing; opacity: .5; }
+.stepGhost {
+  position: fixed;
+  z-index: 500;
+  padding: 7px 11px;
+  background: #293755;
+  color: white;
+  border-radius: 7px;
+  box-shadow: 0 3px 13px #25345d33;
+  pointer-events: none;
+  max-width: 196px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  font-size: 12px;
+}
+#hierarchyPane .liveBranch:is(.dropTarget,.connectTarget) {
+  --wash: #ddf9f1;
+  --phase: #087963;
+  background: var(--wash);
+  outline: 2px solid #14987b;
+  outline-offset: -1px;
+  box-shadow: none;
+}
+#liveBranches .dropTarget {
+  background: #e1faf3;
+  box-shadow: 0 0 0 2px #12816a;
+}
+.nodeProperties {
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #f8f9fd;
+}
+.nodeProperties summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 550;
+  color: #404d69;
+}
+.nodeProperties label {
+  margin-top: 10px;
+  font-size: 12px;
+}
+.nodeProperties label:has(input[type=checkbox]) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.nodeProperties input[type=checkbox] {
+  margin: 0;
+}
+@media (min-width:881px) and (max-width:1229px) {
+  .work.withCases:not(.noTree) {
+    grid-template-areas: 'catalog video list' 'tree video list' 'tree timeline list';
+    grid-template-rows: 232px minmax(60px, 1fr) auto;
+    min-height: 660px;
+  }
+  .work.withCases .liveTree { min-height: 0; }
+  .work.withCases #liveGoal { display: none; }
+  .work.withCases #liveEvidence { max-height: 40%; overflow: auto; }
+  .work.withCases #liveEvidence p { max-height: 44px; }
+}
+#liveBranches .stageLine.treeSelected { box-shadow: inset 0 0 0 1px var(--phase); }
+#liveBranches .stageLine.liveNow .stageNumber {
+  border-bottom: 2px solid currentColor;
+}
+#liveEvidence .ruleTitle b {
+  min-width: 0;
+}
+#liveEvidence .conditionChips { margin: 3px 0; }
+#liveEvidence .ruleBtns { margin-top: 4px; }
+#liveEvidence .ruleProgress { margin-top: 2px; }
+
+#compareDrafts summary {
+  cursor: pointer;
+  color: #425072;
+  font-weight: 550;
+}
+#compareDrafts[open] summary, #compareDrafts .row { margin-bottom: 12px; }
+
+/* Annotation controls stay in one row even alongside the dataset browser. */
+.annotationOnly #side .filters {
+  justify-content: space-between;
+  gap: 3px;
+  padding-inline: 12px;
+}
+.annotationOnly #side .listActions { padding: 12px; gap: 6px; }
+.annotationOnly #side .listActions button {
+  padding-inline: 7px;
+  gap: 4px;
+  font-size: 13px;
+}
+.annotationOnly #side .listActions #new { flex: 1.5; }
+.annotationOnly #side .listActions :is(#addGuide, #report) { flex: 1; }
+.annotationOnly #liveEvidence .ruleTitle { gap: 4px; }
+.annotationOnly #side .editor .visualLinks:has(#newVisual) {
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+.annotationOnly #side .visualLinks:has(#newVisual) h3 { display: none; }
+.annotationOnly #newVisual { width: 100%; }
+.annotationOnly #side .editor { gap: 12px; }
+.annotationOnly #side .editor textarea { min-height: 58px; }
+
+@media (min-width: 881px) {
+  :root { --pad: clamp(10px, 1vw, 24px); }
+}
+/* When both panes fit, the annotation tools span them once, and each pane
+   scrolls without shifting the other pane or the video. */
+@media (min-width: 1180px) {
+  .work.paired:not(.noTree) {
+    grid-template-columns: clamp(444px, 35vw, 950px) minmax(0, 1fr) clamp(284px, 22vw, 550px);
+    column-gap: clamp(10px, .85vw, 18px);
+  }
+}
+.paired .liveTree {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  --inset: 12px;
+}
+.paired .liveTree .head {
+  grid-area: 1 / 2;
+  padding-left: 0;
+  min-height: 51px;
+  container-type: normal;
+}
+.paired .treeModes { display: none; }
+.paired #nodeActions { grid-area: 1 / 1; padding-bottom: 0; gap: 6px; }
+.paired #nodeOperation { grid-area: 2 / 1 / 3 / -1; max-height: 158px; }
+.paired #liveGoal {
+  grid-area: 3 / 1 / 4 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  padding-block: 6px 9px;
+  margin-inline: var(--inset);
+}
+.paired #liveGoal div { flex: none; }
+.paired #liveGoal b { -webkit-line-clamp: 1; }
+.paired #liveBranches {
+  grid-area: 4 / 1 / 5 / -1;
+  display: grid;
+  grid-template-columns: 46% minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.paired .paneTitle {
+  display: flex;
+  align-items: center;
+  height: 39px;
+  gap: 6px;
+  color: #293650;
+  font-size: 13px;
+  padding-inline: 12px;
+}
+.paired .paneTitle svg { color: #59679a; width: 16px; }
+.paired .paneTitle small { font-size: 11px; color: #778298; font-weight: 440; margin-left: auto; }
+.paired #dependencyPane,
+.paired .paneTitle + .paneTitle {
+  border-left: 1px solid var(--line);
+}
+.paired .taskPane { border-top: 1px solid #eef0f6; }
+.paired #hierarchyPane .stageList { padding: 8px; }
+.work.paired #liveEvidence { grid-area: 5 / 1 / 6 / -1; max-height: min(35vh, 290px); }
+.work.paired #liveEvidence:has([data-rule-form]) { max-height: min(40vh, 290px); }
+@media (min-width: 1540px) {
+  .work.paired.withCases:not(.noTree) {
+    grid-template-columns: clamp(198px, 13vw, 340px) clamp(460px, 32vw, 870px) minmax(0, 1fr) clamp(300px, 20vw, 520px);
+  }
+}
+@media (min-width: 1180px) and (max-width: 1539px) {
+  .work.paired.withCases:not(.noTree) {
+    grid-template-rows: 176px minmax(160px, 1fr) auto;
+    grid-template-areas: 'catalog video list' 'tree video list' 'tree timeline list';
+    row-gap: 10px;
+  }
+  .paired.withCases:not(.noTree) .casePanel {
+    display: grid;
+    grid-template-columns: 41% minmax(0, 1fr);
+    grid-template-rows: 37px 48px 44px 41px;
+    --inset: 10px;
+  }
+  .paired.withCases:not(.noTree) .caseHead { min-height: 0; }
+  .paired.withCases:not(.noTree) .caseHead h2 { font-size: 14px; }
+  .paired.withCases:not(.noTree) .caseSearch { margin-block: 6px; }
+  .paired.withCases:not(.noTree) .caseBottom { padding-block: 4px; border: 0; }
+  .paired.withCases:not(.noTree) .caseBottom button { padding-inline: 2px; }
+  .paired.withCases:not(.noTree) #caseList {
+    grid-area: 1 / 2 / -1 / 3;
+    margin-block: 5px;
+    padding-block: 3px;
+    border-left: 1px solid var(--line);
+    position: relative;
+  }
+  .work.paired.withCases .liveTree { min-height: 0; }
+  .work.paired.withCases .liveTree:not(.nodeWorking) #liveGoal { display: flex; }
+}
+
+#showCases span:empty { display: none; }
+#libraryHint {
+  display: grid;
+  gap: 6px;
+  margin: 0 var(--inset) 9px;
+  color: var(--dim);
+}
+#restoreCatalog { padding-inline: 5px; height: 31px; font-size: 12px; }
+.casePanel.library .caseSearch { margin-top: 0; }
+#caseList .localCase {
+  width: 100%;
+  display: grid;
+  justify-items: start;
+  justify-content: stretch;
+  gap: 1px;
+  height: auto;
+  margin-bottom: 5px;
+  padding: 7px 10px;
+  text-align: left;
+  background: #f6f8fc;
+  border-color: transparent;
+}
+.localCase b { font-weight: 570; overflow-wrap: anywhere; white-space: normal; }
+.localCase small { color: #69768a; font-size: 11px; }
+#caseList .localCase:hover { border-color: #c2c9f3; }
+#caseList .localCase[aria-current=true] { background: #eef0ff; color: #393fa7; border-color: #aeb6ed; }
+@media (min-width: 1180px) and (max-width: 1539px) {
+  .paired.withCases:not(.noTree) .casePanel.library {
+    grid-template-rows: 41px 43px 1fr;
+  }
+  .paired .library #libraryHint { align-content: start; font-size: 13px; }
+  .paired .library #caseList .localCase {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    height: 34px;
+    padding: 0 7px;
+    gap: 5px;
+  }
+  .paired .library .localCase b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+}
+
+/* Pointer editing in the dependency pane */
+#liveBranches { flex-direction: column; }
+.graphTitle {
+  container: chartbar / inline-size;
+  flex: none;
+  align-items: center;
+  min-width: 0;
+}
+.paired .graphTitle { padding: 0 6px 0 10px; gap: 4px; }
+.graphTitle h2 { flex: none; font-size: 13px; }
+.graphTitle .canvasTools {
+  display: flex;
+  margin-left: auto;
+  align-items: center;
+  gap: 1px;
+}
+.canvasTools button {
+  font-size: 11.5px;
+  color: #44516d;
+  background: transparent;
+  border: 0;
+  padding: 0 4px;
+  height: 26px;
+  min-width: 22px;
+  border-radius: 5px;
+}
+.canvasTools button:hover, .canvasTools button[aria-pressed=true] {
+  color: var(--main);
+  background: #edefff;
+}
+.canvasTools #graphScale { font: 11px var(--mono); min-width: 39px; padding: 0; }
+.canvasTools #graphArrange { padding-inline: 6px; }
+.canvasTools #graphExpand { margin-left: 2px; }
+.canvasTools svg { width: 15px; height: 15px; }
+@container chartbar (max-width: 296px) {
+  #edgeCount { display: none; }
+}
+.work:not(.paired) .liveTree.showGraph .graphTitle {
+  display: flex;
+  height: 34px;
+  justify-content: center;
+  padding: 0 5px;
+  border-bottom: 1px solid var(--line);
+}
+.work:not(.paired) .graphTitle :is(h2, #graphExpand, #edgeCount) { display: none; }
+.work:not(.paired) .canvasTools { margin-inline: auto; gap: 5px; }
+.paired .liveTree.enlarged #liveBranches { grid-template-columns: minmax(0, 1fr); }
+.enlarged .paneTitle:first-child { display: none; }
+.enlarged #dependencyPane, .enlarged .graphTitle { border-left: none; }
+#graphTip {
+  grid-area: 6 / 1 / 7 / -1;
+  border-top: 1px solid #e8eaf1;
+  padding: 6px 7px;
+  text-align: center;
+  line-height: 1.4;
+  font-size: 11px;
+  color: #636f89;
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nodeWorking #graphTip, #liveEvidence:not(:empty) + #graphTip { display: none; }
+#dependencyPane {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  outline-offset: -2px;
+}
+#dependencyPane .verticalGraph button {
+  cursor: move;
+  touch-action: none;
+  z-index: 2;
+  overflow: visible;
+}
+#dependencyPane .verticalGraph .liveLogic { z-index: 2; }
+#dependencyPane .verticalGraph .movingCard {
+  z-index: 4;
+  pointer-events: none;
+  border-color: var(--main);
+  box-shadow: 0 4px 12px #2a388834;
+}
+#dependencyPane .movingCard.colliding { outline: 2px dashed #e0a334; }
+.connectPort {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  transform: translate(-50%, -48%);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  cursor: crosshair;
+  touch-action: none;
+}
+.connectPort::before {
+  content: '';
+  box-sizing: border-box;
+  border-radius: 50%;
+  width: 9px;
+  height: 9px;
+  background: #6167d9;
+  border: 1.5px solid white;
+  box-shadow: 0 0 0 1px #6973da55;
+}
+.verticalStep:is(:hover,:focus-visible,[aria-pressed=true]) .connectPort::before {
+  width: 15px;
+  height: 15px;
+  background: var(--main);
+}
+.verticalStep:is(:hover,:focus-visible,[aria-pressed=true]) .connectPort::after {
+  position: absolute;
+  content: '+';
+  font: 600 12px/1 Arial, sans-serif;
+  color: white;
+}
+.nodeWorking .connectPort, .gripSource .connectPort, .canvasDragging .connectPort { display: none; }
+#dependencyPane .flowLines .wireGrip {
+  pointer-events: all;
+  cursor: crosshair;
+  fill: white;
+  stroke: var(--main);
+  stroke-width: 2.5px;
+}
+#dependencyPane .flowLines .wireGrip:hover { fill: #c6c8ff; }
+#dependencyPane .wire.rewiring { opacity: .2; }
+#dependencyPane .flowLines .snapGuide {
+  stroke: #6862dc;
+  stroke-width: 1.2;
+  stroke-dasharray: 4 4;
+}
+#dependencyPane.drag-pan { cursor: grabbing; }
+#dependencyPane.drag-move { cursor: move; }
+#dependencyPane.drag-link { cursor: crosshair; }
+.previewLink { color: #5754df; }
+.previewLink.snapped { color: #088575; }
+.previewLink.invalid { color: #d24e3d; }
+#liveBranches .connectTarget {
+  outline: 2px solid #0c9481;
+  outline-offset: 2px;
+  background: #e8fff9;
+}
+#liveBranches .connectInvalid { outline: 2px solid #d24e3d; outline-offset: 2px; }
+.liveTree:has(.drag-link) #liveEvidence:not(:empty) + #graphTip {
+  display: block;
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 5;
+  background: #f2f4ff;
+  color: #383e9f;
+  pointer-events: none;
+}
+.liveTree { position: relative; }
+.liveTree:has(.previewLink.invalid) #graphTip { color: #a13b32; background: #fff0ee; }
+
+/* A step that already has inputs offers a choice at the end of a new wire. */
+#nodeActions [data-group=AND], .joinChoices [data-join=AND] {
+  --join: #4d51b6;
+  --join-bg: #f0f0ff;
+}
+#nodeActions [data-group=OR], .joinChoices [data-join=OR] {
+  --join: #9b5211;
+  --join-bg: #fff2df;
+}
+#nodeActions button[data-group] {
+  background: var(--join-bg);
+  color: var(--join);
+  font-weight: 650;
+  padding-inline: 5px;
+}
+#nodeActions [data-group]:hover, #nodeActions [data-group][aria-pressed=true] {
+  border-color: var(--join);
+  box-shadow: inset 0 0 0 1px var(--join);
+}
+.work:not(.paired) #nodeActions:has([data-group]:not([hidden])) { gap: 3px; }
+.work:not(.paired) #nodeActions:has([data-group]:not([hidden])) button {
+  font-size: 11px;
+  padding-inline: 2px;
+}
+.work:not(.paired) #nodeActions:has([data-group]:not([hidden])) svg { display: none; }
+.joinChoices { display: none; }
+.verticalStep.joinHover .joinChoices,
+.pickDestination .verticalStep:hover .joinChoices {
+  display: flex;
+  gap: 3px;
+  position: absolute;
+  inset: auto 4px 3px;
+  height: 22px;
+}
+.verticalGraph .verticalStep.joinHover:has(.joinChoices),
+.pickDestination .verticalGraph .verticalStep:hover:has(.joinChoices) {
+  padding-bottom: 26px;
+}
+.verticalStep:is(.joinHover,:hover):has(.joinChoices) .joinChoices span {
+  background: var(--join-bg);
+  color: var(--join);
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 24px;
+  flex: 1;
+}
+.verticalStep.joinHover:has(.joinChoices) small,
+.pickDestination .verticalStep:hover:has(.joinChoices) small { display: none; }
+.verticalGraph .verticalStep.joinHover:has(.joinChoices) b,
+.pickDestination .verticalGraph .verticalStep:hover:has(.joinChoices) b { -webkit-line-clamp: 1; }
+#dependencyPane .joinChoices span:is(.joinSelected,:hover) {
+  background: var(--join);
+  color: white;
 }

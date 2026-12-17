@@ -1,7 +1,6 @@
 import { startPrediction } from './prediction.mjs';
 import { $, esc, click, bind, modal, opts, notify, download } from './ui.mjs';
 import { between, round, readDoc } from './core.mjs';
-import { gaps } from './progress.mjs';
 import { visualSamples } from './visual-track.mjs';
 import { sample } from './media.mjs';
 import { audioClip } from './case-files.mjs';
@@ -18,7 +17,6 @@ const lines = (id, label, value) =>
   `<label>${label}<textarea id="${id}" rows="2" maxlength="3000">${esc(value)}</textarea></label>`;
 const val = (id) => $(id).value.trim();
 const optionList = (xs) => xs.map((x) => [x, x || '待判断']);
-const jump = (t, txt) => `<button data-pos="${t}">${esc(txt)}</button>`;
 const tracks = [
   ['user', '人声'],
   ['assistant', '豆包'],
@@ -26,81 +24,62 @@ const tracks = [
 const trackLines = (d) =>
   tracks
     .map(([role, name]) => {
-      const tr = d.video.tracks[role];
+      const tr = d.video.tracks?.[role];
       return `<p><b>${name}</b>　${tr ? `${tr.duration} 秒 · ${tr.rate / 1000} kHz · ${tr.channels} 声道 · ${tr.bits} 位` : '未匹配'}</p>`;
     })
     .join('');
-export function reviewSheet(ctx, r, status, go) {
-  const { S, media, commit } = ctx;
-  media.pause();
+export function reviewSheet(ctx, r, status, go, focus) {
+  const { S, commit } = ctx;
+  const refresh = () => go({ tab: 'check' });
+  const pane = ctx.page('check', { refresh, reset: refresh });
+  if (!pane) return;
   const d = S.doc,
     a = d.astra || {},
     v = d.video;
   const notices = Object.entries(a.details || {}).filter(([, x]) => x?.length);
-  modal(
-    r.id + ' · 案例核对',
-    `<div class="caseSheet"><section>
- <div class="cardInfo is-${status.key}"><h3>${esc(r.name)} · ${status.label}</h3>
- <p>${esc(d.author)}　${v.duration} 秒　${v.width} × ${v.height}</p>
- ${status.missing.map((m, i) => `<button data-need="${i}" class="jumpMissing">${esc(m.label)}</button>`).join('') || '已完成标注与复核'}</div>
- <div class="row"><button id="showSpeech">逐句转写（${d.dialogues?.length || 0}）</button><button id="showDecision">指导窗口</button></div>
- <p>${gaps(d)
-   .slice(0, 4)
-   .map(([a, b]) => `缺 ${a}–${b} 秒`)
-   .join('　')}</p>
+  pane.innerHTML = `<div class="caseSheet deskScroll">
+ <section class="cardInfo is-${status.key}"><h3>${esc(r.id)} · ${status.label}</h3>
+ <p>${esc(r.name)} · ${esc(d.author)} · ${v.duration} 秒</p>
+ ${status.missing.length ? `<details class="caseNeeds"><summary>查看 ${status.missing.length} 项待办</summary>
+   ${status.missing.map((m, i) => `<button data-need="${i}" class="jumpMissing">${esc(m.label)}</button>`).join('')}</details>` : '已完成标注与复核'}</section>
+ <section><h3>任务与结局</h3>
  ${text('caseGoal', '任务目标', d.goal, '只填写起始时可以知道的目标')}
- <div class="row">${num('knownAt', '目标首次可知（秒）', a.knownAt, '请核对')}<label class="flex">任务结局<select id="outcome">${opts(optionList(['', '成功', '部分完成', '未解决', '无法判断']), a.outcome || '')}</select></label></div>
+ <div class="row">${num('knownAt', '首次可知（秒）', a.knownAt, '请核对')}<label class="flex">任务结局<select id="outcome">${opts(optionList(['', '成功', '部分完成', '未解决', '无法判断']), a.outcome || '')}</select></label></div>
  ${lines('initial', '初始计划 · 每行一个阶段', a.initial)}
- ${text('success', '总目标验收条件', a.success)}${text('constraints', '任务约束', a.constraints)}${lines('alternatives', '未验证的备选方案 · 每行一项', a.details?.alternatives?.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('\n'))}${lines('limitations', '待核项与局限', a.limitations)}
+ ${text('success', '总目标验收条件', a.success)}${text('constraints', '任务约束', a.constraints)}
+ <details><summary>备选方案与局限</summary>
+ ${lines('alternatives', '未验证的备选方案 · 每行一项', a.details?.alternatives?.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('\n'))}${lines('limitations', '待核项与局限', a.limitations)}</details>
  ${notices.length ? `<details><summary>证据、修订与候选分支</summary><pre class="astraPrompt">${esc(JSON.stringify(a.details, null, 2))}</pre></details>` : ''}
- </section><section>
- <div class="panel"><h3>分轨校正</h3>${trackLines(d)}
+ </section><section><h3>分轨校正</h3>${trackLines(d)}
  <div class="row">${num('userOffset', '人声偏移（毫秒）', a.userOffset || 0)}${num('assistantOffset', '豆包偏移（毫秒）', a.assistantOffset || 0)}</div>
- <small>正值让音轨延后，负值提前。请对照多处声画事件，不能只看时长。</small>
- ${text('syncNote', '同步依据', a.syncNote, '记录口型、操作声、串音或无法核验的原因')}
+ <small>正值让音轨延后，负值提前。请对照多处声画事件。</small>
+ ${text('syncNote', '同步依据', a.syncNote, '记录口型、操作声或串音')}
  <div class="checks">${check('noUser', '已复听，人声轨无可转写内容', a.noUser)}${check('noAssistant', '已复听，豆包轨无可转写内容', a.noAssistant)}</div>
- </div>
+ </section><section><h3>对照与复核</h3>
  ${lines('comparison', '实际回答与理想指导的对照', a.comparison)}
  <div class="checks">
- ${check('review', '已核对阶段、依赖、执行结果及偏差', a.review)}
+ ${check('review', '已核对阶段、依赖、执行结果（含未知）及偏差', a.review)}
  ${check('voiceReview', '已复听两条音轨并核对原话', a.voiceReview)}
  ${check('guideReview', '已遮蔽豆包回答，核对全片指导时机', a.guideReview)}
- ${check('safe', '可用于主测，已排查字幕、串音与答案泄漏（可选）', a.safe)}
- </div><button id="saveCheck" class="primary">保存核对</button></section></div>`,
-    true
-  );
-  const prior = $('dialog').querySelector('.caseSheet');
-  const change = () =>
-    JSON.stringify(
-      Array.from(prior.querySelectorAll('input,textarea,select'), (x) => [x.id, x.value, x.checked])
-    );
-  const original = change();
-  function leave(fn) {
-    if (original !== change()) return notify('请先保存核对信息');
-    close();
-    fn();
-  }
-  bind(prior, '[data-need]', (el) => {
-    const m = status.missing[+el.dataset.need];
-    if (m.tab === 'check') {
-      const id = {
-        目标可知时间: 'knownAt',
-        初始计划: 'initial',
-        音画同步依据: 'syncNote',
-        任务结局: 'outcome',
-        实际回答对照: 'comparison',
-        行为树与偏差复核: 'review',
-        双轨复听: 'voiceReview',
-        指导时机复核: 'guideReview',
-      }[m.label];
-      $(id)?.focus();
-      return;
-    }
-    if (m.tab === 'task') return $('caseGoal').focus();
-    leave(() => go(m));
-  });
-  click('showSpeech', () => leave(() => speechSheet(ctx)));
-  click('showDecision', () => leave(() => go({ tab: 'window' })));
+ </div></section></div><div class="foot"><button id="saveCheck" class="primary">保存核对</button></div>`;
+  const locate = (m) => {
+    const id = m.tab === 'task' ? 'caseGoal' : {
+      目标可知时间: 'knownAt',
+      初始计划: 'initial',
+      音画同步依据: 'syncNote',
+      任务结局: 'outcome',
+      实际回答对照: 'comparison',
+      行为树与偏差复核: 'review',
+      双轨复听: 'voiceReview',
+      指导时机复核: 'guideReview',
+    }[m.label];
+    if (id) {
+      $(id).focus({ preventScroll: true });
+      $(id).closest('label').scrollIntoView({ block: 'nearest' });
+    } else if (m.tab !== 'check') go(m);
+  };
+  bind(pane, '[data-need]', (el) => locate(status.missing[+el.dataset.need]));
+  if (focus) locate(focus);
   click('saveCheck', () => {
     const next = { ...a, success: val('success') };
     const alts = val('alternatives').split('\n').filter(Boolean);
@@ -116,7 +95,7 @@ export function reviewSheet(ctx, r, status, go) {
     };
     for (const k of ['initial', 'outcome', 'constraints', 'syncNote', 'limitations', 'comparison'])
       next[k] = val(k);
-    for (const k of ['noUser', 'noAssistant', 'review', 'voiceReview', 'guideReview', 'safe'])
+    for (const k of ['noUser', 'noAssistant', 'review', 'voiceReview', 'guideReview'])
       next[k] = $(k).checked;
     next.knownAt = val('knownAt') === '' ? null : $('knownAt').valueAsNumber;
     if (next.knownAt != null && !between(next.knownAt, 0, v.duration))
@@ -143,85 +122,7 @@ export function reviewSheet(ctx, r, status, go) {
         next.safe = false;
       }
     });
-    close();
-    notify('已保存核对信息，进度已更新');
-  });
-}
-export function speechSheet(ctx, index = -1) {
-  const { S, media, commit } = ctx;
-  media.pause();
-  const d = S.doc,
-    list = d.dialogues || [],
-    line = list[index] || {};
-  const start = line.start ?? S.range[0] ?? media.now(),
-    end = line.end ?? S.range[1] ?? Math.min(d.video.duration, round(start + 2));
-  modal(
-    '逐句转写 · ' + d.video.title,
-    `<div class="caseSheet"><section><h3>时间轴 · 共 ${list.length} 句</h3>
- <p>点击时间试听相应音轨。两位说话人可以重叠，听不清处写 [听不清]。</p>
- <div class="sourceLog">${list.map((x, i) => `<div class="record">${jump(i, x.start + 's')}<div class="flex"><b>${esc(x.role)}</b>　${esc(x.text)}<small>${esc(x.intent)}　${esc(x.summary)}</small></div><button data-line="${i}">编辑</button></div>`).join('') || '还没有转写。可先在时间轴选区。'}</div></section>
- <section class="panel"><h3>${index < 0 ? '新增原话' : '编辑原话'}</h3>
- <label>说话人<select id="who">${opts(optionList(['用户', '豆包']), line.role || ($('trackMode').value === 'assistant' ? '豆包' : '用户'))}</select></label>
- <div class="row">${num('speechA', '开始（秒）', start)}${num('speechB', '结束（秒）', end)}</div>
- ${lines('words', '原话', line.text)}${text('meaning', '意图', line.intent)}${text('summary', '概括', line.summary)}
- <label>置信度<select id="confidence">${opts(optionList(['待核', '高', '中', '低']), line.confidence)}</select></label>
- <div class="row"><button class="primary" id="saveSpeech">保存原话</button>${index >= 0 ? '<button class="danger" id="dropSpeech">删除</button>' : ''}<button id="backCheck">返回核对</button></div></section></div>`,
-    true
-  );
-  bind($('dialog'), '[data-line]', (el) => speechSheet(ctx, +el.dataset.line));
-  bind($('dialog'), '[data-pos]', (el) => {
-    const x = list[+el.dataset.pos];
-    close();
-    const mode = ['用户', '操作者'].includes(x.role) ? 'user' : 'assistant';
-    if (!$('trackMode').querySelector('[value=' + mode + ']').disabled) {
-      $('trackMode').value = mode;
-      $('trackMode').onchange();
-    }
-    media.seek(x.start);
-    media.play();
-  });
-  click('backCheck', () => {
-    close();
-    $('astraCheck').click();
-  });
-  if (index >= 0)
-    click('dropSpeech', () => {
-      commit((doc) => doc.dialogues.splice(index, 1));
-      speechSheet(ctx);
-    });
-  click('saveSpeech', () => {
-    const role = val('who');
-    let seq = 1,
-      id = line.role === role ? line.id : null;
-    if (!id)
-      do {
-        id = (role === '用户' ? 'U' : 'A') + String(seq++).padStart(3, '0');
-      } while (list.some((x) => x.id === id));
-    const item = {
-      ...line,
-      id,
-      start: $('speechA').valueAsNumber,
-      end: $('speechB').valueAsNumber,
-      text: val('words'),
-      role: val('who'),
-      intent: val('meaning'),
-      summary: val('summary'),
-      confidence: val('confidence'),
-    };
-    if (
-      !item.text ||
-      !between(item.start, 0, d.video.duration) ||
-      !between(item.end, 0, d.video.duration) ||
-      item.end <= item.start
-    )
-      return notify('请填写原话并核对起止时间');
-    commit((doc) => {
-      (doc.dialogues ??= [])[index < 0 ? list.length : index] = item;
-      doc.dialogues.sort((a, b) => a.start - b.start);
-      (doc.astra ??= {})[item.role === '用户' ? 'noUser' : 'noAssistant'] = false;
-      doc.astra.safe = false;
-    });
-    speechSheet(ctx);
+    if (!ctx.failed()) notify('已保存核对信息，进度已更新');
   });
 }
 export function autoSheet(ctx, r) {
