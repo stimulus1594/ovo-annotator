@@ -1,6 +1,8 @@
-# OVO 视频标注台 1.3.0
+# OVO 视频标注台 1.3.1
 
-[下载 Windows、Mac 和 Linux 整包](https://github.com/stimulus1594/ovo-annotator/archive/refs/heads/codex/ovo-1.3.0-downloads.zip) · [快速标注指南](数据标注快速指南.md) · [查看源码](https://github.com/stimulus1594/ovo-annotator/tree/codex/annotation-canvas)
+[下载 Windows、Mac 和 Linux 整包](https://github.com/stimulus1594/ovo-annotator/archive/refs/heads/codex/ovo-1.3.1-downloads.zip) · [快速标注指南](数据标注快速指南.md) · [查看源码](https://github.com/stimulus1594/ovo-annotator/tree/codex/annotation-canvas)
+
+按住 **Shift** 依次点选两张或更多步骤卡片，松开后点 **或 OR** 或 **与 AND**。选中的步骤将汇入同一个独立菱形。[查看示例](step-or.png)
 
 下载后先完整解压。手工标注无需安装 Python 或 Node.js。
 
