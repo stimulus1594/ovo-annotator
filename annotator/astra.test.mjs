@@ -442,3 +442,13 @@ test('unrelated edits preserve rule decisions while changing a prerequisite reop
   assert.equal(after.astra.reviews['rules:F02'].status, '待审');
   assert.equal(coverage(after)[1].status, '待补');
 });
+
+test('unbound logic groups round trip through plan.json with remapped fine IDs', async () => {
+  const d = fixture();
+  d.events.push(node('new-step', 4, 6));
+  d.junctions = [{id:'junction:pair', operator:'OR', inputs:['F01','new-step']}];
+  const files = await zipEntries(makeZip(await exportCase(d,'C001',progress(d))));
+  const imported = await importCase(files, video, 'C001');
+  assert.deepEqual(imported.junctions, [{id:'junction:pair',operator:'OR',inputs:['F01','F02']}]);
+  assert.equal(imported.events.filter(x => x.kind === 'fine').length, 2);
+});

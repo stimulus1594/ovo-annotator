@@ -2,7 +2,7 @@ import { bind, esc, notify } from './ui.mjs';
 import { neighbours } from './stage-layout.mjs';
 import { byId, logicState, phaseNames } from './behavior.mjs';
 import { activeVersion, prettyRule, ruleAt, ruleKey } from './requirements.mjs';
-import { proposeRule, reviewedDependency, ruleReason, reviewCounts } from './dependency-edit.mjs';
+import { changeConnection, proposeRule, reviewedDependency, ruleReason, reviewCounts } from './dependency-edit.mjs';
 
 // Both layouts use the exact same hit area, selection and staged commands.
 export function wire(from, to, color, d, tip, width) {
@@ -110,13 +110,33 @@ export function graphTools({ reviewMode, choose, refresh, commit, allowed, lock 
       if (!canvas.closest('.nodeWorking')) selectEdge(event.target);
     };
     if (!active) return;
+    if (active.unbound) {
+      const op = active.operator;
+      const other = op === 'OR' ? 'AND' : 'OR';
+      dock.innerHTML = `<div class="ruleTitle"><b>${op} · ${op === 'OR' ? '任一满足' : '全部满足'}</b>
+        ${from ? '' : action('toggle', '改为 ' + other, 'tint')}</div>
+        <div class="ruleDesc">${from ? name(from) + ' → ' + op : '可从菱形下方的蓝点连到后续步骤'}</div>
+        ${from ? '' : links('输入', near.inputs, true)}`;
+      bind(dock, '[data-wire]', selectEdge);
+      on('toggle', () => {
+        const blocked = allowed(focus);
+        if (blocked) return notify(blocked);
+        try {
+          const { next } = changeConnection(doc, time, focus, { toggle: true });
+          reset();
+          if (commit(d => Object.assign(d, next))) choose(active, false);
+        } catch (error) { notify(error.message); }
+      });
+      return;
+    }
     // Keep the active input and caret while the main player advances.
     if (edit && dock.querySelector('[data-rule-form]')) return;
     const review = doc.astra?.reviews?.[key];
     const title = `<div class="ruleTitle"><b title="${name(step.id)}">${name(step.id)}</b>
       <span>${reviewMode || version ? versionText : ''}</span>${edit ? '' : extra}</div>`;
-    const action = (id, text, style = '') =>
-      `<button data-rule="${id}" class="${style}">${text}</button>`;
+    function action(id, text, style = '') {
+      return `<button data-rule="${id}" class="${style}">${text}</button>`;
+    }
     function on(id, fn) {
       bind(dock, '[data-rule="' + id + '"]', fn);
     }

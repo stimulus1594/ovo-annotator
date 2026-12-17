@@ -205,6 +205,11 @@ export function reviewPanel(S, media, side, commit, openCase, tree) {
     focusDiagram(view, focus, fitGraph);
     bind(body, '[data-node]', (b) => {
       const v = view.vertices.get(b.dataset.node);
+      if (v.unbound) {
+        closePanel();
+        tree.focusGraph(v.id);
+        return;
+      }
       selected = v.target || v.id;
       go(byId(d, selected).start);
     });

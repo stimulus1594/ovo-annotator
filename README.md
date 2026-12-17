@@ -1,8 +1,8 @@
-# OVO 视频标注台 1.3.0
+# OVO 视频标注台 1.3.1
 
-[下载 Windows、Mac、Linux 三平台包](https://github.com/stimulus1594/ovo-annotator/archive/refs/heads/codex/ovo-1.3.0-downloads.zip) · [标注快速指南](annotator/docs/数据标注快速指南.md) · [Astra 数据集说明](Astra-Guide.md) · [文件校验值](https://github.com/stimulus1594/ovo-annotator/blob/codex/ovo-1.3.0-downloads/SHA256SUMS.txt)
+[下载 Windows、Mac、Linux 三平台包](https://github.com/stimulus1594/ovo-annotator/archive/refs/heads/codex/ovo-1.3.1-downloads.zip) · [标注快速指南](annotator/docs/数据标注快速指南.md) · [Astra 数据集说明](Astra-Guide.md) · [文件校验值](https://github.com/stimulus1594/ovo-annotator/blob/codex/ovo-1.3.1-downloads/SHA256SUMS.txt)
 
-在同一窗口查看案例进度、行为树、依赖图、视频与时间轴。手工标注无需安装 Python、Node.js 或配置模型账号。顶部的下载链接指向独立的 1.3.0 下载分支。下载后先完整解压。
+在同一窗口查看案例进度、行为树、依赖图、视频与时间轴。手工标注无需安装 Python、Node.js 或配置模型账号。顶部的下载链接指向独立的 1.3.1 下载分支。下载后先完整解压。
 
 | 平台 | 入口 |
 | --- | --- |
@@ -18,8 +18,10 @@
 1. 点 **选择目录** 或 **打开 ZIP** 载入案例。顶部 **案例列表** 可随时展开。换电脑、浏览器或入口前请先导出原稿。
 2. 在右上角选择稿件。用 **I / O** 标记时间段，按 **N** 新增标注。单击列表定位视频，双击编辑。按 **E** 记录操作报错，按 **M** 添加多模态提示。
 3. 在行为树里把细步骤直接拖进目标阶段色框。若该阶段没有覆盖步骤时间，确认后可扩展阶段。原步骤的起止时间保持不变。
-4. 在依赖图里拖动卡片排版，从蓝点拉线。目标已有前置时，在「与」或「或」上松开即可组合。批量操作可选中后续步骤，点工具栏的 **与 AND** 或 **或 OR**，选择前置后应用。选中已有连线可拖白色端点改接。误操作可以撤销。
+4. 在依赖图里拖动卡片排版，从蓝点拉线。目标已有前置时，在「与」或「或」上松开即可组合。按住 **Shift** 点选两张或更多步骤卡片，松开后点 **或 OR** 或 **与 AND**。新菱形可独立保存，也可以从菱形下方的蓝点继续连到后续步骤。选中已有连线可拖白色端点改接。误操作可以撤销。
 5. 保存后用 **导出标注** 下载 JSON、JSONL 或 Astra 包。红色表示未开始，黄色表示有缺项，绿色表示标注完成。独立审核入口是在原网址末尾加 `?review=1`，审核状态单独保存。
+
+[查看两张卡片汇入 OR 的示例](annotator/docs/step-or.png)
 
 ## 数据与预标
 

@@ -3,7 +3,7 @@
 export function stageLayout({ graph, stages, groups }) {
   const gates = new Map();
   for (const g of graph.nodes) {
-    if (g.kind !== 'logic') continue;
+    if (g.kind !== 'logic' || g.unbound) continue;
     if (!gates.has(g.target)) gates.set(g.target, []);
     gates.get(g.target).push(g);
   }

@@ -3916,7 +3916,7 @@ body > #toast {
   color: #4b5584;
   border-color: #c0c9ef;
 }
-.nodeWorking #liveEvidence, .nodeWorking #liveGoal, #liveEvidence:empty {
+.nodeWorking #liveEvidence, .nodeWorking:not(.selectingInputs) #liveGoal, #liveEvidence:empty {
   display: none;
 }
 #liveBranches .chosenInput {
@@ -4410,3 +4410,58 @@ body > #toast {
   background: var(--join);
   color: white;
 }
+
+/* Explicit input selection is independent of the playback highlight. */
+.verticalStep .inputPick {
+  position: absolute;
+  top: -6px;
+  right: -4px;
+  display: grid;
+  place-items: center;
+  height: 17px;
+  width: 17px;
+  border: 1px solid #a7b3cc;
+  background: white;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.verticalStep:hover .inputPick { border-color: var(--main); }
+.verticalStep .inputPick[aria-checked=true] {
+  color: #fff;
+  background: var(--main);
+  border-color: var(--main);
+}
+.inputPick[aria-checked=true]::before {
+  content: '';
+  width: 7px;
+  height: 4px;
+  border: solid currentColor;
+  border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+.nodeWorking:not(.selectingInputs) .inputPick,
+.canvasDragging .inputPick, .joinHover .inputPick { display: none; }
+#liveBranches .chosenInput { box-shadow: inset 0 0 0 2px var(--main); }
+#dependencyPane .junction .connectPort { top: calc(100% - 1px); }
+.liveTree.selectingInputs #nodeOperation {
+  order: 6;
+  padding: 7px 10px;
+  margin-block: 5px;
+  max-height: 125px;
+  overflow: auto;
+}
+.paired .liveTree.selectingInputs #nodeOperation {
+  grid-area: 5 / 1 / 6 / -1;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+.paired .liveTree.selectingInputs #nodeOperation .nodeChoices {
+  display: flex;
+  flex: none;
+  margin-top: 0;
+}
+.paired .liveTree.selectingInputs .nodeChoices button { padding-inline: 10px; }
+.liveTree.selectingInputs .nodeChoices { margin-top: 5px; }
+#liveBranches .liveStep.chosenInput { color: #373cb5; background: #eef0ff; }

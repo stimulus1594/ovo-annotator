@@ -29,8 +29,9 @@ function previewDoc(doc, edit) {
   if (
     old &&
     old.kind !== edit.kind &&
+    (doc.junctions?.some(j => j.inputs.includes(old.id)) ||
     doc.events.some((n) => n.parent === old.id || leaves(baseRule(n)).includes(old.id) ||
-      n.versions?.some((v) => leaves(v.requires).includes(old.id)))
+      n.versions?.some((v) => leaves(v.requires).includes(old.id))))
   )
     return doc;
   if (!(edit.start >= 0 && edit.end > edit.start && edit.end <= doc.video.duration)) return doc;
@@ -51,7 +52,7 @@ function verticalGraph(model, s, gates, flags, width, reviewMode) {
   }
   const { view, free } = model.layout;
   const { ranks, tracks, pitch } = view;
-  const lane = Math.max(98, Math.min(178, Math.floor((width - 12) / tracks)));
+  const lane = Math.max(tracks > 2 ? 76 : 98, Math.min(178, Math.floor((width - 12) / tracks)));
   const w = Math.max(width - 4, tracks * lane + 8);
   const columns = Math.max(1, Math.floor((width - 8) / lane));
   const h = (ranks + Math.ceil(free.length / columns)) * 90 + 4;
@@ -66,7 +67,7 @@ function verticalGraph(model, s, gates, flags, width, reviewMode) {
           ? 'lost'
           : 'pending';
     const spread =
-      to.prev.length > 1 ? (to.prev.indexOf(path.at(-2)) / (to.prev.length - 1) - 0.5) * 20 : 0;
+      to.prev.length > 1 ? (to.prev.indexOf(path.at(-2)) / (to.prev.length - 1) - 0.5) * (to.prev.length > 2 ? 36 : 20) : 0;
     const endX = x(to) + spread;
     const endY = y(to) - 30 + (to.kind === 'logic' ? Math.abs(spread) + 1 : 0);
     let a = x(from),
@@ -93,6 +94,7 @@ function verticalGraph(model, s, gates, flags, width, reviewMode) {
     const timespan = `${e.start}–${e.end} s`;
     const info = reviewMode ? state : timespan.length * 6 < lane - 26 ? timespan : `${e.start} s`;
     return `<button ${pos} class="verticalStep ${flags(e)}" data-live-event="${esc(e.id)}" title="${title}">
+      <span class="inputPick" role="checkbox" aria-checked="false" aria-label="选为条件输入" title="勾选多个输入，或按住 Shift 点选"></span>
       <b>${name(e)}</b><small>${info}</small>
       ${v.prev?.length ? '<span class="joinChoices" aria-hidden="true"><span data-join="AND">与</span><span data-join="OR">或</span></span>' : ''}
       <span class="connectPort" title="拖到后续节点连线，也可单击后再点目标" aria-hidden="true"></span></button>`;
@@ -110,8 +112,9 @@ function verticalGraph(model, s, gates, flags, width, reviewMode) {
 function gateButton(g, state, reviewMode, position = '') {
   const count = state.hidden ? '未生效' : state.count + '/' + state.inputs.length;
   const label = `${g.operator}，${gateMeaning[g.operator]}` + (reviewMode ? '，' + count : '');
-  return `<button class="liveLogic" ${position} data-live-gate="${esc(g.id)}" data-op="${g.operator}"
-    aria-label="${esc(label)}" title="${esc(label)}"><b>${g.operator}</b>${reviewMode ? '<small>' + count + '</small>' : ''}</button>`;
+  return `<button class="liveLogic${g.unbound ? ' junction' : ''}" ${position} data-live-gate="${esc(g.id)}" data-op="${g.operator}"
+    aria-label="${esc(label)}" title="${esc(label)}"><b>${g.operator}</b>${reviewMode ? '<small>' + count + '</small>' : ''}
+      ${g.unbound ? '<span class="connectPort" title="拖到后续步骤，使条件生效" aria-hidden="true"></span>' : ''}</button>`;
 }
 
 function renderHierarchy(model, snapshot, gates, flags, related, collapsed, reviewMode) {
@@ -171,7 +174,9 @@ function prepare(doc, t) {
     } else if (!isTask(e) && e.parent) attach(links, e.parent, e);
   }
   for (const n of graph.nodes) {
-    const parent = index.get(n.target || n.id).parent;
+    const parent = n.unbound
+      ? index.get(doc.junctions.find(j => j.id === n.id).inputs[0])?.parent
+      : index.get(n.target || n.id).parent;
     owners.set(n.id, index.get(parent)?.kind === 'coarse' ? parent : '');
   }
   const frames = stageLayout({ graph, stages, groups });
@@ -233,7 +238,7 @@ export function liveTree(S, media, side, commit, rememberLayout) {
       media.pause();
       pin = id;
     },
-    allowed: (id) => side.dirty() || model.doc !== S.doc || !byId(S.doc, id)
+    allowed: (id) => side.dirty() || model.doc !== S.doc || (!byId(S.doc, id) && !S.doc.junctions?.some(j => j.id === id))
       ? '请先保存右侧的修改，再编辑依赖' : '',
     refresh: () => tick(media.now(), true),
     choose(node, seek, row) {
@@ -254,7 +259,7 @@ export function liveTree(S, media, side, commit, rememberLayout) {
     S, media, side, graphTools: tools, commit,
     refresh: () => tick(media.now(), true),
     activate: (next) => { mode = next; },
-    focus: (id) => focusSaved(byId(S.doc, id)),
+    focus: (id) => id && S.doc.junctions?.some(j => j.id === id) ? focusGraph(id) : focusSaved(byId(S.doc, id)),
   });
   const surface = graphCanvas({
     S, pane: diagram, media, nodes, tools, side,
@@ -399,7 +404,7 @@ export function liveTree(S, media, side, commit, rememberLayout) {
         doc, snapshot: s, graph: model.graph, focus: activeId, inspect: !!(pin || selected),
         canvas: diagram.firstElementChild, dock: details,
         evidence: !pin || pin === focus?.id ? evidence : '',
-        extra: target ? pencil(target.target || target.id) : '',
+        extra: target && !target.unbound ? pencil(target.target || target.id) : '',
       });
     } else tools.reset();
     if (diagram.hidden || !activeId) {

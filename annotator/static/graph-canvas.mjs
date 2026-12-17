@@ -19,7 +19,7 @@ export function graphCanvas({ S, pane, media, nodes, tools, side, remember, refr
   let positions = new Map(), scale = 1;
   let points = new Map(), wires = [], natural;
   const tip = $('graphTip');
-  const hint = '拖节点移动 · 拖蓝点连线 · 双击空白新建步骤';
+  const hint = 'Shift 多选步骤后点「与」或「或」 · 拖蓝点连线';
   const snapshot = () => ({ positions: [...positions] });
   function persist() {
     try {
@@ -170,9 +170,17 @@ export function graphCanvas({ S, pane, media, nodes, tools, side, remember, refr
       }
       for (const item of points.values()) {
         if (positions.has(item.id)) continue;
-        const at = item.id === draftDrop?.id ? draftDrop : item;
+        let at = item.id === draftDrop?.id ? draftDrop : item;
+        if (item.el.classList.contains('junction')) {
+          const inputs = incoming.get(item.id).map(w => points.get(w.from));
+          at = { x: inputs.reduce((sum,p) => sum + p.x, 0) / inputs.length,
+            y: Math.max(...inputs.map(p => p.y)) + 90 };
+        }
         const { point } = snapPosition(item, at.x, at.y, placed, false);
-        Object.assign(item, freePosition(point, placed, natural.width));
+        if (item.el.classList.contains('junction')) {
+          while (placed.some(p => touches(p, point))) point.y += 80;
+          Object.assign(item, point);
+        } else Object.assign(item, freePosition(point, placed, natural.width));
         placed.push(item);
       }
       for (const item of placed) position(item);
@@ -252,7 +260,7 @@ export function graphCanvas({ S, pane, media, nodes, tools, side, remember, refr
     // movement cheap. The real drop always revalidates before committing.
     if (drag.target !== target?.el) {
       drag.target?.classList.remove('joinHover');
-      if (!edge && target && target.id !== source) target.el.classList.add('joinHover');
+      if (!edge && !origin.gate && target && target.id !== source) target.el.classList.add('joinHover');
     }
     const zone = edge ? null : document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-join]');
     const operator = zone?.dataset?.join;
@@ -303,6 +311,7 @@ export function graphCanvas({ S, pane, media, nodes, tools, side, remember, refr
 
   pane.addEventListener('pointerdown', event => {
     suppress = false;
+    if (event.target.closest('.inputPick') || event.shiftKey || event.ctrlKey || event.metaKey) return;
     if (event.button !== 0 || !event.isPrimary || !canvas || drag || nodes.busy() || tools.busy()) return;
     const el = event.target.closest(nodeSelector);
     const port = event.target.closest('.connectPort');
@@ -432,7 +441,7 @@ export function graphCanvas({ S, pane, media, nodes, tools, side, remember, refr
       event.preventDefault();
       return;
     }
-    if (nodes.busy() || tools.busy()) return;
+    if (nodes.busy() || tools.busy() || event.shiftKey || event.ctrlKey || event.metaKey) return;
     const el = event.target.closest('.verticalStep');
     const id = el?.dataset.liveEvent;
     if (id && event.detail && lastTap?.id === id && event.timeStamp - lastTap.time < 420) {

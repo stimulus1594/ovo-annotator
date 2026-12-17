@@ -98,8 +98,8 @@
           <div id="nodeActions" role="group" aria-label="编辑节点">
             <button id="newNode" aria-label="新建节点" aria-expanded="false"><i data-i="plus"></i>新建</button>
             <button id="linkNodes" aria-pressed="false" title="先选前置，再选后续步骤或条件组"><i data-i="link"></i>连线</button>
-            <button id="addAnd" data-group="AND" title="选中后续步骤，添加全部都要满足的前置条件" aria-pressed="false">与 AND</button>
-            <button id="addOr" data-group="OR" title="选中后续步骤，添加任选一个即可的前置条件" aria-pressed="false">或 OR</button>
+            <button id="addAnd" data-group="AND" title="按住 Shift 选两张或更多卡片，创建与节点（全部满足）" aria-pressed="false">与 AND</button>
+            <button id="addOr" data-group="OR" title="按住 Shift 选两张或更多卡片，创建或节点（任一满足）" aria-pressed="false">或 OR</button>
             <button id="deleteNode" aria-label="删除节点或连线"><i data-i="trash"></i>删除</button>
           </div>
           <div id="nodeOperation" hidden aria-live="polite"></div>
@@ -120,7 +120,7 @@
             <div id="dependencyPane" class="taskPane" tabindex="0" aria-label="依赖图中的步骤与连线" hidden></div>
           </div>
           <div id="liveEvidence"></div>
-          <small id="graphTip" hidden>拖节点移动 · 拖蓝点连线 · 双击空白新建步骤</small>
+          <small id="graphTip" hidden>Shift 多选步骤后点「与」或「或」 · 拖蓝点连线</small>
         </section>
         <section class="viewer" id="viewer">
           <div id="screen">

@@ -6,6 +6,45 @@ export function ruleReason(step, time) {
   return activeVersion(step, time)?.reason ?? step.rationale?.join('，') ?? '';
 }
 
+function checkedGroup(next, id) {
+  const issue = flowProblems(next)[0];
+  if (issue) throw Error(issue.msg);
+  return { next, id };
+}
+
+// Standalone gates retain their input IDs until the user explicitly connects
+// an output. Creating one never assigns a new rule to either of its inputs.
+export function createJunction(doc, operator, inputs) {
+  if (!['AND','OR'].includes(operator) || inputs.length < 2 || new Set(inputs).size !== inputs.length)
+    throw Error('请至少选择两个不同的步骤');
+  if (doc.junctions?.some(j => j.operator === operator && j.inputs.length === inputs.length &&
+      j.inputs.every(id => inputs.includes(id)))) throw Error('这些步骤已有相同的条件节点');
+  const id = 'junction:' + crypto.randomUUID();
+  const next = structuredClone(doc);
+  (next.junctions ??= []).push({ id, operator, inputs: [...inputs] });
+  return checkedGroup(next, id);
+}
+
+function editJunction(doc, id, command) {
+  const next = structuredClone(doc);
+  const group = next.junctions.find(j => j.id === id);
+  if (command.delete) group.inputs = [];
+  else if (command.toggle) group.operator = group.operator === 'OR' ? 'AND' : 'OR';
+  else if (command.add) {
+    if (group.inputs.includes(command.add)) throw Error('前置步骤重复');
+    group.inputs.push(command.add);
+  } else if (command.from && group.inputs.includes(command.from)) {
+    const i = group.inputs.indexOf(command.from);
+    if (command.replace) group.inputs[i] = command.replace;
+    else group.inputs.splice(i, 1);
+  } else throw Error('请选择有效的输入连线');
+  if (group.inputs.length < 2) {
+    next.junctions = next.junctions.filter(j => j.id !== id);
+    return checkedGroup(next, null);
+  }
+  return checkedGroup(next, id);
+}
+
 // Dropping on a step combines its current rule as a whole with the new
 // input. Only equal top-level operators can be flattened without changing it.
 function joinInput(rule, operator, source) {
@@ -22,7 +61,7 @@ function joinInput(rule, operator, source) {
 export function proposeRule(doc, time, nodeId, command) {
   const graph = dependencyGraph(doc, time);
   const node = graph.nodes.find((n) => n.id === nodeId);
-  if (!node) throw Error('依赖已变化，请重新选择');
+  if (!node || node.unbound) throw Error('依赖已变化，请重新选择');
   const step = byId(doc, node.target || node.id);
   if (step.id === command.add) throw Error('步骤不能依赖自身');
   const action = command.from
@@ -90,13 +129,27 @@ export function changeConnection(doc, time, targetId, command) {
   const graph = dependencyGraph(doc, time);
   const target = graph.nodes.find((node) => node.id === targetId);
   if (!target) throw Error('依赖已变化，请重新选择目标');
+  const group = doc.junctions?.find(j => j.id === command.add);
+  if (target.unbound) {
+    if (group) throw Error('请把条件节点的输出连接到后续步骤');
+    return editJunction(doc, targetId, command);
+  }
   const id = target.target || target.id;
+  if (group) {
+    if (group.inputs.includes(id)) throw Error('步骤不能依赖自身');
+    if (target.kind === 'logic') {
+      const op = group.operator === 'OR' ? 'any' : 'all';
+      command = { add: { [op]: group.inputs } };
+    } else command = { inputs: group.inputs, operator: group.operator };
+  }
   if (command.inputs?.includes(id)) throw Error('步骤不能依赖自身');
   const rule = proposeRule(doc, time, targetId, command);
   const step = byId(doc, id);
   if (JSON.stringify(ruleAt(step, time)) === JSON.stringify(rule))
     throw Error('已存在相同的条件');
-  return { id, rule, next: reviewedDependency(doc, id, time, { rule, status: '已修改' }) };
+  const next = reviewedDependency(doc, id, time, { rule, status: '已修改' });
+  if (group) next.junctions = next.junctions.filter(j => j.id !== group.id);
+  return { id, rule, next };
 }
 
 // An endpoint move is one transaction. Validate the whole result on copies;
@@ -113,6 +166,7 @@ export function reconnect(doc, time, edge, end, replacement) {
   if (end === 'from') {
     if (find(replacement)?.kind !== 'step') throw Error('请选择新的前置步骤');
     if (replacement === id) throw Error('步骤不能依赖自身');
+    if (target.unbound) return editJunction(doc, id, { from: edge.from, replace: replacement });
     const prior = ruleAt(byId(doc, id), time);
     if (leaves(prior).includes(replacement)) throw Error('前置步骤重复');
     const rule = remap(prior, input => input === edge.from ? replacement : input);
@@ -176,6 +230,13 @@ export function planRemoval(doc, id) {
   next.events = next.events.filter((e) => e.id !== id);
   const reviews = next.astra?.reviews || {};
   let links = 0, proofs = 0;
+  if (next.junctions) {
+    for (const j of next.junctions) {
+      if (j.inputs.includes(id)) links++;
+      j.inputs = j.inputs.filter(input => input !== id);
+    }
+    next.junctions = next.junctions.filter(j => j.inputs.length >= 2);
+  }
   for (const step of stepsOf(next)) {
     let affected = false;
     for (const t of [-1, ...(step.versions || []).map((v) => v.time_s)]) {

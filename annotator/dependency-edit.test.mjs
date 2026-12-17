@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { byId, dependencyGraph, flowProblems } from './static/behavior.mjs';
 import { ruleAt, ruleKey } from './static/requirements.mjs';
-import { proposeRule, reviewedDependency, reviewCounts, planRemoval, moveStep, changeConnection, reconnect } from './static/dependency-edit.mjs';
+import { proposeRule, reviewedDependency, reviewCounts, planRemoval, moveStep, changeConnection, reconnect, createJunction } from './static/dependency-edit.mjs';
 import { example, readDoc } from './static/core.mjs';
 import { invalidateReview } from './static/progress.mjs';
 
@@ -208,4 +208,54 @@ test('direct AND/OR drops preserve the original branch, guards and time versions
   const timed = join(d,'F29','F12','OR');
   assert.deepEqual(ruleAt(byId(timed,'F29'),25),ruleAt(byId(d,'F29'),25));
   assert.deepEqual(ruleAt(byId(timed,'F29'),35),{any:['F28','F12']});
+});
+
+test('two selected inputs form a durable standalone OR without rewriting either step', () => {
+  const d = example('gpu');
+  const { id, next } = createJunction(d,'OR',['f1','f2']);
+  assert.deepEqual(next.events, d.events);
+  const saved = readDoc(JSON.parse(JSON.stringify(next)), d.video);
+  const graph = dependencyGraph(saved);
+  assert.deepEqual(graph.edges, [{from:'f1',to:id},{from:'f2',to:id}]);
+  assert.equal(graph.nodes.filter(n => n.kind === 'logic').length, 1);
+  assert.equal(graph.nodes.find(n => n.id === id).operator, 'OR');
+  assert.throws(() => createJunction(saved,'OR',['f2','f1']), /相同/);
+  assert.throws(() => changeConnection(saved,10,'f1',{add:id}), /自身/);
+  assert.throws(() => createJunction(saved,'AND',['f1','f1']), /不同/);
+  assert.throws(() => readDoc({...saved, junctions:[{id, operator:'OR', inputs:['c1','f2']}]},d.video),/条件节点/);
+  const {next:linked} = changeConnection(saved,10,'f3',{add:id});
+  assert.deepEqual(byId(linked,'f3').gates,[['f1','f2']]);
+  assert.equal(linked.junctions.length, 0);
+  assert.equal(dependencyGraph(linked).nodes.filter(n => n.kind === 'logic').length, 1);
+  assert.equal(dependencyGraph(linked).edges.length, 3);
+  assert.equal(dependencyGraph(saved).edges.length, 2);
+});
+
+test('standalone input editing, rewiring and removal cannot leave stale references', () => {
+  const d = example('gpu');
+  const {id,next} = createJunction(d,'AND',['f1','f2','f3']);
+  const replaced = reconnect(next,1,{from:'f1',to:id},'from','f4').next;
+  assert.deepEqual(replaced.junctions[0].inputs,['f4','f2','f3']);
+  const added = changeConnection(replaced,1,id,{add:'f1'}).next;
+  assert.deepEqual(added.junctions[0].inputs,['f4','f2','f3','f1']);
+  const pair = changeConnection(next,1,id,{from:'f3'}).next;
+  assert.deepEqual(pair.junctions[0].inputs,['f1','f2']);
+  assert.throws(() => planRemoval(pair,'f1'), /请先调整关联/);
+  assert.deepEqual(planRemoval(pair,'f2').next.junctions,[]);
+  const removed = changeConnection(pair,1,id,{delete:true}).next;
+  assert.deepEqual(removed.events,d.events);
+  assert.deepEqual(removed.junctions,[]);
+});
+
+test('attaching a standalone group preserves unrelated prerequisites and rejects cycles atomically', () => {
+  const d = example('gpu');
+  byId(d,'f3').gates=[['f4']];
+  byId(d,'f2').gates=[['f1']];
+  const {id,next} = createJunction(d,'OR',['f2','f5']);
+  const before = structuredClone(next);
+  assert.throws(() => changeConnection(next,4,'f1',{add:id}),/循环/);
+  assert.deepEqual(next,before);
+  const linked = changeConnection(next,4,'f3',{add:id}).next;
+  assert.deepEqual(byId(linked,'f3').gates,[['f4'],['f2','f5']]);
+  assert.equal(flowProblems(linked).length,0);
 });

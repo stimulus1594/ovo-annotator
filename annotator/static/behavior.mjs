@@ -55,6 +55,12 @@ export function dependencyGraph(doc, t = Infinity) {
     const from = build(ruleAt(step, t));
     if (from) edges.push({ from, to: step.id });
   }
+  // An input group is a real graph node before it has an outgoing edge.
+  // It has no time interval and imposes no prerequisite on a step yet.
+  for (const { id, operator, inputs } of doc.junctions || []) {
+    nodes.push({ id, kind: 'logic', operator, unbound: true });
+    for (const from of inputs) edges.push({ from, to: id });
+  }
   return { nodes, edges };
 }
 
@@ -127,6 +133,19 @@ export function flowProblems(d) {
     ids = new Set(stepsOf(d).map((n) => n.id)),
     D = d.video.duration;
   const problem = (id, msg) => notes.push({ id, msg });
+  if (d.junctions !== undefined) {
+    const seenGroups = new Set();
+    if (!Array.isArray(d.junctions) || d.junctions.length > 5000)
+      return [{ id: null, msg: '独立条件节点列表无效' }];
+    for (const j of d.junctions) {
+      if (typeof j?.id !== 'string' || !/^junction:[a-zA-Z0-9_-]{1,60}$/.test(j.id) ||
+          seenGroups.has(j.id) || !['AND', 'OR'].includes(j.operator) ||
+          !Array.isArray(j.inputs) || j.inputs.length < 2 || j.inputs.length > ids.size ||
+          new Set(j.inputs).size !== j.inputs.length || j.inputs.some(i => !ids.has(i)))
+        return [{ id: null, msg: '条件节点需要至少两个不同且有效的输入步骤' }];
+      seenGroups.add(j.id);
+    }
+  }
   const range = (v) => Number.isFinite(v) && v >= 0 && v <= D;
   const nodes = stepsOf(d),
     graph = new Map(),

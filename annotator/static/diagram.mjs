@@ -120,7 +120,7 @@ export function renderDiagram(doc, snapshot, focus) {
   const { vertices, edges, width, height } = layout(graph);
   function name(id) {
     const n = vertices.get(id);
-    return n.kind === 'step' ? n.label : n.operator === 'OR' ? '第 ' + n.group + ' 组 OR' : 'AND';
+    return n.kind === 'step' ? n.label : n.unbound ? n.operator : n.operator === 'OR' ? '第 ' + n.group + ' 组 OR' : 'AND';
   }
   const colors = (id) => {
     const gate = states.get(id);
@@ -138,7 +138,7 @@ export function renderDiagram(doc, snapshot, focus) {
     }
     const st = states.get(v.id);
     const txt = st.hidden ? '尚未生效' : st.passed ? '已满足' : '未满足';
-    const description = `${v.operator}，${gateMeaning[v.operator]}。${st.inputs.map(name).join('、')}，${txt}，用于${name(v.target)}`;
+    const description = `${v.operator}，${gateMeaning[v.operator]}。${st.inputs.map(name).join('、')}，${txt}${v.unbound ? '' : '，用于' + name(v.target)}`;
     return `<button class="flowGate ${colors(v.id)}" data-op="${v.operator}" ${attrs}
         aria-label="${esc(description)}" title="${esc(description)}">
         <b>${v.operator}</b><span>${st.hidden ? '未生效' : (st.passed ? '✓ ' : '') + st.count + ' / ' + st.inputs.length}</span>

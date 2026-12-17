@@ -206,6 +206,7 @@ function convert(video, raw, author, start = 0, end = video.duration) {
     m = raw.meta,
     plan = raw.plan;
   doc.goal = value(m.goal);
+  if (plan.ovo_junctions !== undefined) doc.junctions = plan.ovo_junctions;
   doc.astra = {
     success: value(plan.reference_plan.find((n) => n.id === 'G')?.success_test),
     knownAt: m.goal_time_verified === false ? null : (m.goal_known_at_s ?? null),
@@ -691,6 +692,8 @@ export function toAstra(doc, id, report) {
     return row;
   };
   const plan = {
+    ...(doc.junctions?.length ? { ovo_junctions: doc.junctions.map(j =>
+      ({ id: j.id, operator: j.operator, inputs: j.inputs.map(ref) })) } : {}),
     initial_plan: { time_s: a.knownAt ?? 0, stages: lines(a.initial) },
     revisions: a.details?.revisions || [],
     reference_plan: [

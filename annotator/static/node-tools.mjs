@@ -1,7 +1,7 @@
 import { $, click, bind, esc, notify } from './ui.mjs';
 import { byId, stepsOf } from './behavior.mjs';
 import { prettyRule, ruleAt, ruleKey } from './requirements.mjs';
-import { changeConnection, planRemoval, moveStep, reconnect, proposeRule } from './dependency-edit.mjs';
+import { createJunction, changeConnection, planRemoval, moveStep, reconnect, proposeRule } from './dependency-edit.mjs';
 
 // The canvas owns selection only. Every completed edit goes through the same
 // document, history and validation as an edit in the annotation list.
@@ -49,7 +49,7 @@ export function nodeTools({ S, media, side, graphTools, commit, refresh, focus, 
     const dest = view.graph.nodes.find((v) => v.id === target);
     if (!dest) throw Error('请点选后续步骤或条件组');
     const step = byId(S.doc, dest.target || dest.id);
-    if (ruleKey(step, time) !== ruleKey(step, media.now()))
+    if (step && ruleKey(step, time) !== ruleKey(step, media.now()))
       throw Error('已切换时间版本，请重新连线');
     const { next, id } = changeConnection(S.doc, time, target, { add: source, operator });
     finish(next, id);
@@ -72,6 +72,14 @@ export function nodeTools({ S, media, side, graphTools, commit, refresh, focus, 
     const { id, from } = current();
     if (!id) return notify('请先选中节点或连线');
     const gate = view.graph.nodes.find((v) => v.kind === 'logic' && v.id === id);
+    if (gate?.unbound) {
+      const change = changeConnection(S.doc, media.now(), id, from ? { from } : { delete: true });
+      const lastPair = from && !change.id;
+      begin('remove', { label: from ? `断开 ${caption(from)} → ${gate.operator}` : `删除 ${gate.operator} 条件节点`,
+        id: change.id, next: change.next,
+        message: (lastPair ? '剩余输入不足两个，该条件节点也会移除。' : '') + '保留全部步骤标注。' });
+      return;
+    }
     if (from || gate) {
       const edge = from ? { from, to: id } : view.graph.edges.find((e) => e.from === id);
       const change = changeConnection(S.doc, media.now(), edge.to, { from: edge.from });
@@ -105,45 +113,47 @@ export function nodeTools({ S, media, side, graphTools, commit, refresh, focus, 
   });
   click('deleteNode', () => run(remove));
 
-  function inputsFor(id) {
-    const incoming = view.graph.edges.find(e => e.to === id);
-    if (!incoming) return new Set();
-    const group = view.graph.nodes.find(n => n.id === incoming.from);
-    if (group.kind === 'step') return new Set([group.id]);
-    const direct = view.graph.edges.filter(e => e.to === group.id).map(e => e.from);
-    // A nested branch must stay intact. Never preselect its leaves for flattening.
-    return new Set(direct.filter(key => byId(S.doc, key)?.kind === 'fine'));
+  function createGroup(operator, inputs) {
+    const result = createJunction(S.doc, operator, [...inputs]);
+    finish(result.next, result.id);
   }
   function startGroup(operator) {
     if (!guard()) return;
     if (op?.kind === 'group') {
-      if (op.operator === operator) return cancel();
+      if (op.inputs.size >= 2 && (!op.operator || op.operator === operator))
+        return createGroup(operator, op.inputs);
       op.operator = operator;
       return paint();
     }
     if (op) return;
-    if (stepsOf(S.doc).length < 3) return notify('创建条件组需要一个目标和至少两个前置步骤');
-    const { id } = current();
-    const v = view.graph.nodes.find(n => n.id === id);
-    const target = v?.target || v?.id;
+    if (stepsOf(S.doc).length < 2) return notify('请先标注两个细步骤');
     activate('graph');
-    begin('group', { operator, target, inputs: inputsFor(target) });
+    begin('group', { operator, inputs: new Set() });
   }
   bind($('nodeActions'), '[data-group]', el => run(() => startGroup(el.dataset.group)));
+
+  function pick(id) {
+    if (!guard()) return;
+    if (byId(S.doc, id)?.kind !== 'fine') return notify('请选择细步骤卡片');
+    if (!op) {
+      media.pause();
+      op = { kind: 'group', doc: S.doc, rev: S.doc.revision, time: media.now(),
+        operator: null, inputs: new Set() };
+    }
+    if (!op.inputs.delete(id)) op.inputs.add(id);
+    if (!op.operator && !op.inputs.size) return cancel();
+    paint();
+  }
 
   function handleChoice(id, operator) {
     if (!guard()) return;
     const step = byId(S.doc, id);
     if (op.kind === 'group') {
-      if (step?.kind !== 'fine' || id === op.target) return notify('请选择目标以外的细步骤');
-      if (!op.target) {
-        op.target = id;
-        op.inputs = inputsFor(id);
-      } else if (!op.inputs.delete(id)) op.inputs.add(id);
-      paint();
+      pick(id);
     } else if (op.kind === 'link') {
       if (!op.source) {
-        if (step?.kind !== 'fine') return notify('请先选择一个细步骤');
+        if (step?.kind !== 'fine' && !view.graph.nodes.some(n => n.unbound && n.id === id))
+          return notify('请先选一个细步骤或独立条件节点');
         op.source = id;
         paint();
       } else {
@@ -158,10 +168,26 @@ export function nodeTools({ S, media, side, graphTools, commit, refresh, focus, 
       ev.stopPropagation();
       return;
     }
+    const card = ev.target.closest('.verticalStep,.liveStep');
+    if (!op && card && (ev.shiftKey || ev.metaKey || ev.ctrlKey || ev.target.closest('.inputPick'))) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      pick(card.dataset.liveEvent);
+      return;
+    }
     if (!op || ev.target.closest('[data-fold]')) return;
     ev.stopPropagation();
     const b = ev.target.closest('[data-live-event],[data-live-gate]');
     if (b) run(() => handleChoice(b.dataset.liveEvent || b.dataset.liveGate, ev.target.closest('[data-join]')?.dataset.join));
+  }, true);
+
+  body.addEventListener('keydown', ev => {
+    if (ev.key !== ' ' || !ev.shiftKey || ev.repeat || (op && op.kind !== 'group')) return;
+    const card = ev.target.closest('.verticalStep,.liveStep');
+    if (!card) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    pick(card.dataset.liveEvent);
   }, true);
 
   // The whole stage accepts a step, including children and folded headers.
@@ -212,7 +238,7 @@ export function nodeTools({ S, media, side, graphTools, commit, refresh, focus, 
   body.addEventListener('pointerdown', ev => {
     suppressClick = false;
     const step = ev.target.closest('.liveStep');
-    if (!step || drag || op || ev.button !== 0 || !ev.isPrimary) return;
+    if (!step || drag || op || ev.shiftKey || ev.metaKey || ev.ctrlKey || ev.button !== 0 || !ev.isPrimary) return;
     const source = step.dataset.liveEvent;
     const row = byId(S.doc, source);
     if (row?.kind !== 'fine') return;
@@ -265,13 +291,7 @@ export function nodeTools({ S, media, side, graphTools, commit, refresh, focus, 
       side.add(action, parent);
     } else if (action === 'apply') {
       if (op.kind === 'remove' || op.kind === 'expand') return finish(op.next, op.id);
-      const step = byId(S.doc, op.target);
-      if (ruleKey(step, op.time) !== ruleKey(step, media.now()))
-        throw Error('已切换时间版本，请重新选择条件组');
-      const { next, id } = changeConnection(S.doc, op.time, op.target, {
-        operator: op.operator, inputs: [...op.inputs],
-      });
-      finish(next, id);
+      if (op.operator) createGroup(op.operator, op.inputs);
     }
   }
   function paint() {
@@ -281,10 +301,11 @@ export function nodeTools({ S, media, side, graphTools, commit, refresh, focus, 
     $('linkNodes').disabled = graphTools.busy() || !view.graph.nodes.length || !!(op && op.kind !== 'link');
     $('linkNodes').setAttribute('aria-pressed', String(op?.kind === 'link'));
     for (const el of $('nodeActions').querySelectorAll('[data-group]')) {
-      el.hidden = !view.paired && !graph;
+      el.hidden = !view.paired && !graph && op?.kind !== 'group';
       el.disabled = graphTools.busy() || !!(op && op.kind !== 'group');
       el.setAttribute('aria-pressed', String(op?.operator === el.dataset.group));
     }
+    panel.classList.toggle('selectingInputs', op?.kind === 'group');
     panel.classList.toggle('pickDestination', !!(op?.kind === 'link' && op.source));
     $('newNode').disabled = graphTools.busy() || !!(op && op.kind !== 'new');
     $('newNode').setAttribute('aria-expanded', String(op?.kind === 'new'));
@@ -296,6 +317,8 @@ export function nodeTools({ S, media, side, graphTools, commit, refresh, focus, 
       const id = el.dataset.liveEvent;
       el.classList.toggle('chosenInput', !!op && (op.source === id || !!op.inputs?.has(id)));
       el.classList.toggle('chosenTarget', op?.target === id);
+      const pick = el.querySelector('.inputPick');
+      if (pick) pick.setAttribute('aria-checked', String(!!op?.inputs?.has(id)));
     }
     if (!op) return;
     let msg = '', actions = '';
@@ -303,11 +326,12 @@ export function nodeTools({ S, media, side, graphTools, commit, refresh, focus, 
       msg = '新建节点';
       actions = button('coarse', '阶段 · 粗标') + button('fine', '步骤 · 细标', 'tint');
     } else if (op.kind === 'group') {
-      const rule = op.operator === 'AND' ? '全部满足' : '满足一项即可';
-      const inputs = [...op.inputs].map(name).join(op.operator === 'AND' ? ' 且 ' : ' 或 ');
-      msg = !op.target ? '先点需要设置条件的后续步骤' :
-        `<b>${name(op.target)}</b> · ${rule}<br>${inputs || '点选前置步骤'}${op.inputs.size < 2 ? '（再选 ' + (2 - op.inputs.size) + ' 个）' : ''}`;
-      actions = button('apply', '应用 ' + op.operator, 'primary');
+      const count = op.inputs.size;
+      const relation = op.operator === 'AND' ? ' 且 ' : op.operator === 'OR' ? ' 或 ' : '、';
+      const inputs = [...op.inputs].map(name).join(relation);
+      msg = `<b>已选 ${count} 个输入</b>　${count < 2 ? '请再选 ' + (2 - count) + ' 张步骤卡片' :
+        op.operator ? '创建后可再连接后续步骤' : '点击上方 AND 或 OR 创建节点'}` + (inputs ? '<br>' + inputs : '');
+      actions = op.operator ? button('apply', '创建 ' + op.operator, 'primary') : '';
     } else if (op.kind === 'remove' || op.kind === 'expand') {
       msg = `<b>${op.label}</b><br>${op.message}`;
       actions = op.kind === 'remove' ? button('apply', '确认删除', 'danger') :
@@ -316,7 +340,7 @@ export function nodeTools({ S, media, side, graphTools, commit, refresh, focus, 
       msg = op.source ? `前置「${name(op.source)}」→ 请点后续步骤或菱形` : '先点前置步骤，再点后续步骤或条件组';
     }
     box.innerHTML = `<div>${msg}</div><div class="nodeChoices ${op.kind === 'new' ? 'nodeKinds' : ''}">${actions}${button('cancel', '取消')}</div>`;
-    if (op.kind === 'group') box.querySelector('[data-node-action=apply]').disabled = op.inputs.size < 2;
+    if (op.kind === 'group' && op.operator) box.querySelector('[data-node-action=apply]').disabled = op.inputs.size < 2;
     bind(box, '[data-node-action]', (b) => run(() => perform(b.dataset.nodeAction)));
   }
   return {
@@ -331,6 +355,8 @@ export function nodeTools({ S, media, side, graphTools, commit, refresh, focus, 
     linkError({ source, time, edge, end, operator }, target) {
       try {
         if (edge) reconnect(S.doc, time, edge, end, target);
+        else if (S.doc.junctions?.some(j => j.id === source || j.id === target))
+          changeConnection(S.doc, time, target, { add: source, operator });
         else proposeRule(S.doc, time, target, { add: source, operator });
         return '';
       } catch (err) {
