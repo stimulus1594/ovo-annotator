@@ -37,7 +37,7 @@
 
 ## 开始试标
 
-**发给标注同学**可用[三平台软件包](https://github.com/stimulus1594/ovo-annotator/archive/refs/heads/codex/ovo-1.3.1-downloads.zip)。完整解压后打开对应系统的程序。Windows 为 x64，macOS 支持 Intel 和 Apple 芯片，Linux 提供 x86_64 和 ARM64。程序使用本机默认浏览器，端口为 38765。Windows 未做发布者签名，Mac 仅本地签名、未经公证。也可以用 Chrome 或 Edge 打开[独立离线版](https://github.com/stimulus1594/ovo-annotator/blob/codex/ovo-1.3.1-downloads/OVO-Offline.html)，可查看既有模型稿、标注和评测。生成新的预标需要应用版和本机可用的模型账号。不同入口之间请通过 JSONL 迁移稿件。
+**发给标注同学**可用[三平台软件包](https://github.com/stimulus1594/ovo-annotator/archive/refs/heads/codex/ovo-1.3.2-downloads.zip)。完整解压后打开对应系统的程序。Windows 为 x64，macOS 支持 Intel 和 Apple 芯片，Linux 提供 x86_64 和 ARM64。程序使用本机默认浏览器，端口为 38765。Windows 未做发布者签名，Mac 仅本地签名、未经公证。也可以用 Chrome 或 Edge 打开[独立离线版](https://github.com/stimulus1594/ovo-annotator/blob/codex/ovo-1.3.2-downloads/OVO-Offline.html)，可查看既有模型稿、标注和评测。生成新的预标需要应用版和本机可用的模型账号。不同入口之间请通过 JSONL 迁移稿件。
 
 **开发环境**可用下面的方式从源码启动，使用独立端口 8765。
 
@@ -83,7 +83,9 @@ python3 -m annotator
 
 普通视频和 Astra 视频共用[动作命名与切分规则](prompts/Astra_交互指导标注Prompt.md)。参照 HoloAssist 的 `exchange-battery`、`open-battery_door`、`withdraw-battery` 等类别，用「更换电池」「打开电池盖」「取出电池」这样的短动宾标签。阶段按子目标划分，步骤按可独立验收的结果划分。手势、位置、重试等细节保留在证据中。规则只影响新生成的候选，已有稿件保留原名。
 
-点击“GPT-6.3 预标”后可修改时段和目标。一次处理最多 60 秒，浏览器按约 2 帧/秒抽取至多 60 张 JPEG，长片请分段。开始预标会把目标、抽样时间和画面交给模型，使用当前账号额度。音轨、现有标注、评测答案不进入请求。每次生成独立待审稿。短动作或声音相关判断务必回到原视频复核。
+**Astra 数据集**　打开目录或 ZIP 后，点「GPT-6.3 预标 → 参考标注」。在时间下方设置采样帧数上限（1 至 600 帧，初始 96 帧），也可以点「每秒 1 帧」。界面显示预计帧数和平均间隔。每次最多选 600 秒，附加人声可选，单独转写豆包声不抽帧。长片会按数据量压缩图片，需要看清小字时可选更短时段。
+
+**普通视频**　点击“GPT-6.3 预标”后可修改时段和目标。一次处理最多 60 秒，浏览器按约 2 帧/秒抽取至多 60 张 JPEG，长片请分段。开始预标会把目标、抽样时间和画面交给模型，使用当前账号额度。音轨、现有标注、评测答案不进入请求。每次生成独立待审稿。短动作或声音相关判断务必回到原视频复核。
 
 服务端优先使用环境变量 `OPENAI_API_KEY` 调用 Responses API。未设置时尝试已登录的本机 Codex CLI。两条路径指定 [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) 并限制为结构化输出。失败时保留手标并显示错误。当前实测通过 Codex CLI 0.177.1，API 密钥路径只做了模拟响应测试。
 

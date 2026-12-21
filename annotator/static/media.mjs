@@ -67,7 +67,31 @@ async function frameAt(reader, t, signal) {
   await loaded;
 }
 
-export async function sample(src, start, end, onStep, limit = 60, signal, sampleTimes) {
+// The Python and desktop servers both cap the JSON request at 48 MiB.
+// Reserve space for JSON, timestamps and prompt overhead. Data URLs are ASCII.
+function imageBudget(count, audioChars) {
+  return Math.min(500000, Math.floor((47 * 1024 * 1024 - audioChars) / count));
+}
+
+function capture(reader, canvas, ctx, width, height, budget) {
+  // Keep the original 768px Astra frame when possible. A complex frame can
+  // require more compression or a smaller canvas, especially with a long WAV.
+  for (let pass = 0; pass < 6; pass++) {
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    ctx.drawImage(reader, 0, 0, width, height);
+    const url = canvas.toDataURL('image/jpeg', pass ? 0.68 : 0.8);
+    if (!url.startsWith('data:image/jpeg;base64,')) throw Error('视频帧编码失败，请重试');
+    if (url.length <= budget) return url;
+    if (!pass) continue;
+    const ratio = Math.min(0.88, Math.sqrt(budget / url.length) * 0.94);
+    width = Math.max(1, Math.floor(width * ratio));
+    height = Math.max(1, Math.floor(height * ratio));
+  }
+  throw Error('画面数据过大，请降低采样帧数或缩短选段');
+}
+
+export async function sample(src, start, end, onStep, limit = 60, signal, sampleTimes, audioChars = 0) {
   signal?.throwIfAborted();
   const reader = await inspect(src, signal);
   try {
@@ -75,19 +99,20 @@ export async function sample(src, start, end, onStep, limit = 60, signal, sample
       ctx = canvas.getContext('2d');
     const scale = Math.min(
       1,
-      (limit > 60 ? 768 : 512) / Math.max(reader.videoWidth, reader.videoHeight)
+      (sampleTimes ? 768 : 512) / Math.max(reader.videoWidth, reader.videoHeight)
     );
-    canvas.width = Math.round(reader.videoWidth * scale);
-    canvas.height = Math.round(reader.videoHeight * scale);
-    const count = sampleTimes?.length ?? Math.min(limit, Math.ceil((end - start) * 2)),
-      frames = [];
+    const width = Math.max(1, Math.round(reader.videoWidth * scale));
+    const height = Math.max(1, Math.round(reader.videoHeight * scale));
+    const count = sampleTimes?.length ?? Math.min(limit, Math.ceil((end - start) * 2));
+    if (!count || count > limit) throw Error('请检查采样帧数和选段');
+    const budget = imageBudget(count, audioChars);
+    const frames = [];
     for (let i = 0; i < count; i++) {
       const t = sampleTimes?.[i] ?? round(start + ((end - start) * i) / count);
       signal?.throwIfAborted();
       await frameAt(reader, t, signal);
       signal?.throwIfAborted();
-      ctx.drawImage(reader, 0, 0, canvas.width, canvas.height);
-      frames.push({ time: t, url: canvas.toDataURL('image/jpeg', 0.8) });
+      frames.push({ time: t, url: capture(reader, canvas, ctx, width, height, budget) });
       onStep(i + 1, count);
     }
     return frames;

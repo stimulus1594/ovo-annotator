@@ -94,3 +94,19 @@ class TestAstraInference(unittest.TestCase):
         self.assertIsNone(json.loads(text)["audio_role"])
         with self.assertRaises(ValueError):
             inference.prepare(dict(req, profile="astra", end=601))
+
+    def test_dense_sampling_is_limited_to_astra_video(self):
+        jpeg = payload()["frames"][0]["url"]
+        frames = [{"time": i, "url": jpeg} for i in range(600)]
+        req = dict(payload(), profile="astra", end=600, frames=frames)
+        for count in [1, 96, 97, 192, 300, 600]:
+            with self.subTest(count=count):
+                text, images = inference.prepare(dict(req, frames=frames[:count]))
+                self.assertEqual(len(images), count)
+                self.assertEqual(json.loads(text)["image_times_s"], list(range(count)))
+        with self.assertRaises(ValueError):
+            inference.prepare(dict(req, frames=frames + [{"time": 599.5, "url": jpeg}]))
+        with self.assertRaises(ValueError):
+            inference.prepare(dict(req, profile="", end=60, frames=frames[:61]))
+        with self.assertRaises(ValueError):
+            inference.prepare(dict(req, profile="astra-assistant", goal="", audio=silence()))

@@ -14,6 +14,12 @@ func TestPackagedSamples(t *testing.T) {
 		t.Fatal("model configuration mismatch")
 	}
 	s := &server{host: "127.0.0.1:38765"}
+	config := httptest.NewRecorder()
+	s.ServeHTTP(config, httptest.NewRequest("GET", "http://"+s.host+"/api/config", nil))
+	var options struct{ AstraMaxFrames int }
+	if json.Unmarshal(config.Body.Bytes(), &options) != nil || options.AstraMaxFrames != 600 {
+		t.Fatal("missing or incorrect Astra frame limit")
+	}
 	for _, path := range []string{"gpu", "gopro", "printer", "coffee"} {
 		req := httptest.NewRequest("GET", "http://"+s.host+"/media/"+path, nil)
 		req.Header.Set("Range", "bytes=4-7")
@@ -85,5 +91,32 @@ func TestCueResult(t *testing.T) {
 		if _, err := normalize(bad, 0, 3); err == nil {
 			t.Fatal("invalid response accepted")
 		}
+	}
+}
+
+func TestAstraSamplingLimits(t *testing.T) {
+	const jpeg = "data:image/jpeg;base64,/9j/AAH/2Q=="
+	req := input{Profile: "astra", End: 600}
+	for i := 0; i < 600; i++ {
+		req.Frames = append(req.Frames, frame{Time: float64(i), URL: jpeg})
+	}
+	for _, n := range []int{1, 96, 97, 192, 300, 600} {
+		slice := req
+		slice.Frames = req.Frames[:n]
+		msg, err := slice.prompt()
+		var data struct {
+			Times []float64 `json:"image_times_s"`
+		}
+		if err != nil || json.Unmarshal([]byte(msg), &data) != nil || len(data.Times) != n || data.Times[n-1] != float64(n-1) {
+			t.Fatalf("invalid Astra input with %d frames: %v", n, err)
+		}
+	}
+	req.Frames = append(req.Frames, frame{Time: 599.5, URL: jpeg})
+	if _, err := req.prompt(); err == nil {
+		t.Fatal("accepted 601 frames")
+	}
+	req.Goal, req.Profile, req.End, req.Frames = "check", "", 60, req.Frames[:61]
+	if _, err := req.prompt(); err == nil {
+		t.Fatal("ordinary video limit changed")
 	}
 }

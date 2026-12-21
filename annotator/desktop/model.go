@@ -20,6 +20,8 @@ import (
 	"unicode/utf8"
 )
 
+const astraMaxFrames = 600
+
 //go:embed model.json
 var modelJSON []byte
 
@@ -73,7 +75,7 @@ func (in input) prompt() (string, error) {
 		if in.Profile != "astra" && !assistant {
 			return "", invalid
 		}
-		seconds, limit = 600.001, 96
+		seconds, limit = 600.001, astraMaxFrames
 	}
 	if assistant && (in.Audio == "" || len(in.Frames) > 0 || in.Goal != "") {
 		return "", invalid

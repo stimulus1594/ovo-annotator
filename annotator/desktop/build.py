@@ -19,7 +19,7 @@ from annotator.__main__ import HERE, HOLO, MEDIA
 SOURCE = HERE / "desktop"
 STATIC = HERE / "static"
 OUTPUT = HERE.parent / "dist"
-VERSION = "1.3.1"
+VERSION = "1.3.2"
 FILES = (
     "app.mjs",
     "prediction.mjs",
@@ -97,6 +97,7 @@ def portable_html():
     payload = {
         "config": {
             "offline": True,
+            "astraMaxFrames": inference.ASTRA_MAX_FRAMES,
             "prompts": {k: v["rules"] for k, v in inference.PROFILES.items()},
             "samples": list(MEDIA),
         },
@@ -243,7 +244,7 @@ def compile_all(temp, release):
         "CFBundleExecutable": "OVO",
         "CFBundleIconFile": "OVO",
         "CFBundleShortVersionString": VERSION,
-        "CFBundleVersion": "9",
+        "CFBundleVersion": "10",
         "LSMinimumSystemVersion": "13.0",
         "LSUIElement": True,
         "NSHighResolutionCapable": True,

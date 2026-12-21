@@ -1,8 +1,8 @@
-# OVO 视频标注台 1.3.1
+# OVO 视频标注台 1.3.2
 
-[下载 Windows、Mac、Linux 三平台包](https://github.com/stimulus1594/ovo-annotator/archive/refs/heads/codex/ovo-1.3.1-downloads.zip) · [标注快速指南](annotator/docs/数据标注快速指南.md) · [Astra 数据集说明](Astra-Guide.md) · [文件校验值](https://github.com/stimulus1594/ovo-annotator/blob/codex/ovo-1.3.1-downloads/SHA256SUMS.txt)
+[下载 Windows、Mac、Linux 三平台包](https://github.com/stimulus1594/ovo-annotator/archive/refs/heads/codex/ovo-1.3.2-downloads.zip) · [标注快速指南](annotator/docs/数据标注快速指南.md) · [Astra 数据集说明](Astra-Guide.md) · [文件校验值](https://github.com/stimulus1594/ovo-annotator/blob/codex/ovo-1.3.2-downloads/SHA256SUMS.txt)
 
-在同一窗口查看案例进度、行为树、依赖图、视频与时间轴。手工标注无需安装 Python、Node.js 或配置模型账号。顶部的下载链接指向独立的 1.3.1 下载分支。下载后先完整解压。
+在同一窗口查看案例进度、行为树、依赖图、视频与时间轴。手工标注无需安装 Python、Node.js 或配置模型账号。顶部的下载链接指向独立的 1.3.2 下载分支。下载后先完整解压。
 
 | 平台 | 入口 |
 | --- | --- |
@@ -12,6 +12,12 @@
 | 浏览器离线标注 | 用 Chrome 或 Edge 打开包内的 `OVO-Offline.html` |
 
 ![案例列表、行为树和依赖图同屏](annotator/docs/annotation-workspace.png)
+
+## 长视频预标
+
+用「选择目录」或「打开 ZIP」载入数据集。进入 **GPT-6.3 预标 → 参考标注**，在选段时间下方设置 **采样帧数上限**。初始为 96 帧，可填 1 至 600 的整数。点 **每秒 1 帧** 可按秒抽取当前选段，单次最多 600 秒。界面会显示预计帧数和平均间隔。附加人声可选，单独转写豆包声不抽帧。
+
+![Astra 采样帧数上限和间隔预览](annotator/docs/astra-sampling.png)
 
 ## 开始标注
 
@@ -40,7 +46,7 @@ node --test annotator/*.test.mjs
 python3 -m annotator.desktop.build --html-only
 ~~~
 
-界面测试使用 Playwright 和本机的 Chrome。启动本地服务后可运行 `node annotator/test-annotation.cjs`、`node annotator/test-node-tools.cjs` 和 `node annotator/test-graph-canvas.cjs`。构建三平台应用的方法见[开发说明](annotator/README.md)。其他资料包括[快速入门](Quickstart.txt)、[通用手册 PDF](OVO-1.0-Manual.pdf)、[手册 Word 源文件](OVO-1.0-Manual.docx)和[在线评测接口](Online-Guide.md)。
+界面测试使用 Playwright 和本机的 Chrome。启动本地服务后可运行 `node annotator/test-annotation.cjs`、`node annotator/test-node-tools.cjs` 和 `node annotator/test-graph-canvas.cjs`。长视频采样测试使用 FFmpeg 生成合成视频，并拦截模型请求。将 FFmpeg 加到 PATH 或设置 `FFMPEG` 后，运行 `node annotator/test-astra-sampling.cjs`。构建三平台应用的方法见[开发说明](annotator/README.md)。其他资料包括[快速入门](Quickstart.txt)、[通用手册 PDF](OVO-1.0-Manual.pdf)、[手册 Word 源文件](OVO-1.0-Manual.docx)和[在线评测接口](Online-Guide.md)。
 
 ## C017 教学实录（1.2.3）
 

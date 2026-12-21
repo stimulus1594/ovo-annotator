@@ -128,6 +128,8 @@ class TestServer(unittest.TestCase):
                 ) as result:
                     self.assertEqual(result.status, 206)
                     self.assertEqual(result.read(), (HERE / "static/index.html").read_bytes()[:3])
+                with urllib.request.urlopen(url + "/api/config") as config:
+                    self.assertEqual(json.load(config)["astraMaxFrames"], 600)
                 for path, method, status in [
                     ("/../README.md", "GET", 404),
                     ("/api/predict", "POST", 403),

@@ -288,3 +288,20 @@ test('empty, partially observed and fully invisible independent tracks survive A
     }
   }
 });
+
+test('Astra samples a uniform subset of the one-second marks within the range', async () => {
+  const { visualSamples } = await import('./static/visual-track.mjs');
+  const full = Array.from({length:600}, (_,i)=>i+0.25);
+  for (const count of [2,96,97,155,192,300,599,600]) {
+    const times = visualSamples(0.25,600.25,count);
+    assert.equal(times.length,count);
+    assert.equal(times[0],full[0]);
+    assert.equal(times.at(-1),full.at(-1));
+    const gaps = times.slice(1).map((t,i)=>t-times[i]);
+    assert.ok(gaps.every(g=>g >= 1));
+    assert.ok(Math.max(...gaps) - Math.min(...gaps) <= 1);
+  }
+  assert.deepEqual(visualSamples(0.25,600.25,600),full);
+  assert.deepEqual(visualSamples(0.25,600.25,1),[0.25]);
+  assert.deepEqual(visualSamples(16.25,19.251,500),[16.25,17.25,18.25,19.25]);
+});

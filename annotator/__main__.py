@@ -84,6 +84,7 @@ class Handler(BaseHTTPRequestHandler):
                 {
                     "model": inference.MODEL,
                     "predictionProgress": True,
+                    "astraMaxFrames": inference.ASTRA_MAX_FRAMES,
                     "prompts": {k: v["rules"] for k, v in inference.PROFILES.items()},
                     "provider": inference.provider(),
                     "samples": [k for k, p in MEDIA.items() if p.is_file()],

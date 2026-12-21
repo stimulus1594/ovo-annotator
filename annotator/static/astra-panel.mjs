@@ -125,6 +125,16 @@ export function reviewSheet(ctx, r, status, go, focus) {
     if (!ctx.failed()) notify('已保存核对信息，进度已更新');
   });
 }
+const framePreference = 'ovo:astra-frame-limit';
+const defaultLimit = 96;
+function savedLimit(max) {
+  try {
+    const n = Number(localStorage.getItem(framePreference));
+    if (Number.isInteger(n) && n >= 1 && n <= max) return n;
+  } catch { /* Some browsers disable local storage. */ }
+  return Math.min(defaultLimit, max);
+}
+
 export function autoSheet(ctx, r) {
   const { S, media } = ctx,
     config = ctx.config(),
@@ -132,40 +142,85 @@ export function autoSheet(ctx, r) {
     video = target.video;
   const optsAudio = !!r.userBlob,
     assistant = !!r.assistantBlob;
+  // Older local servers accept only 96 frames. Respect the running server.
+  const max = Number.isInteger(config.astraMaxFrames) && config.astraMaxFrames > 0
+    ? Math.min(600, config.astraMaxFrames) : defaultLimit;
+  const initial = savedLimit(max);
+  const from = S.range[0] ?? 0;
+  const presets = [96, 192, 300, 600].filter(n => n <= max);
   modal(
     'Astra · GPT-6.3 预标',
     `<label>预标内容<select id="profile"><option value="astra">参考标注 · 画面与可选人声</option><option value="astra-assistant" ${assistant ? '' : 'disabled'}>实际回答 · 仅豆包声转写</option></select></label>
- <div class="row">${num('aiStart', '选段开始（秒）', S.range[0] ?? 0)}${num('aiEnd', '结束（秒）', S.range[1] ?? Math.min(video.duration, 600))}</div>
- ${video.duration > 30 ? '<div class="minirow"><button id="try30" data-ai-range>从起点试标 30 秒</button><button id="allTime" data-ai-range>恢复整段</button><small>长视频可能需要几分钟</small></div>' : ''}
- <section id="refInputs">${text('aiGoal', '任务目标（可留空）', target.goal, '留空时只依据素材推断，不发送目录名')}
+ <div class="row">${num('aiStart', '选段开始（秒）', from)}${num('aiEnd', '结束（秒）', S.range[1] ?? round(Math.min(video.duration, from + 600)))}</div>
+ ${video.duration > 30 ? `<div class="minirow"><button id="try30" data-ai-range>从起点试标 30 秒</button><button id="allTime" data-ai-range>${video.duration > 600 ? '选前 600 秒' : '恢复整段'}</button></div>` : ''}
+ <section id="refInputs">
+ <div class="astraSampling" role="group" aria-labelledby="frameLabel">
+   <div class="sampleSettings"><label id="frameLabel" for="aiFrameLimit">采样帧数上限</label>
+     <input type="number" id="aiFrameLimit" min="1" max="${max}" step="1" value="${initial}" aria-describedby="aiFrameHint">
+     <span>帧</span><small>可填 1–${max}</small>
+   </div>
+   <div class="samplePresets">${presets.map(n => `<button type="button" data-ai-range data-frame-limit="${n}">${n === 600 ? '每秒 1 帧' : n + ' 帧'}</button>`).join('')}</div>
+   <output id="aiFrameHint" for="aiFrameLimit aiStart aiEnd" aria-live="polite"></output>
+ </div>
+ ${text('aiGoal', '任务目标（可留空）', target.goal, '留空时只依据素材推断，不发送目录名')}
  ${optsAudio ? check('aiVoice', '附加校正后的人声选段（不含视频内嵌音轨）', false) : ''}</section>
  <div class="panel"><h3>${esc(config.provider || '离线或未连接')} · ${esc(config.model || 'gpt-6.3-astra')}</h3><p id="aiPrivacy"></p>
- <small>一次最多 600 秒。仅点击开始后向模型发送所选数据并使用账号额度。请先核对敏感画面与语音。抽样候选均需复核，无法代替逐帧检查。</small>
+ <small>单次最多 600 秒。点击开始后才发送所选素材并使用账号额度。请先核对画面与语音，预标结果需人工确认。</small>
  <details><summary>查看实际使用的提示词</summary><pre class="astraPrompt" id="promptText"></pre><button id="savePrompt">下载提示词</button></details></div>
  <p id="aiStatus" role="status">${config.offline ? '离线版可查看提示词，生成新稿请打开桌面应用。' : config.provider ? '' : '请配置 OPENAI_API_KEY 或登录本机 Codex CLI 后重启。'}</p>
  <button class="primary" id="generate" ${!config.provider ? 'disabled' : ''}>开始预标</button>`
   );
-  const mode = $('profile'),
-    voice = $('aiVoice');
+  const mode = $('profile'), voice = $('aiVoice'), limit = $('aiFrameLimit');
+  const validLimit = n => Number.isInteger(n) && n >= 1 && n <= max;
+  function selection() {
+    const start = round($('aiStart').valueAsNumber), end = round($('aiEnd').valueAsNumber);
+    const count = limit.valueAsNumber;
+    const duration = round(end - start);
+    const valid = between(start, 0, video.duration) && between(end, 0, video.duration) &&
+      duration >= 0.01 && duration <= 600;
+    const times = valid && validLimit(count) && mode.value === 'astra' ? visualSamples(start, end, count) : [];
+    return { start, end, count, valid, times };
+  }
   function paint() {
     const audioOnly = mode.value === 'astra-assistant';
+    const { valid, times, count } = selection();
+    const hint = $('aiFrameHint');
     $('refInputs').hidden = audioOnly;
+    limit.setAttribute('aria-invalid', String(!audioOnly && !validLimit(count)));
+    for (const b of document.querySelectorAll('#refInputs [data-frame-limit]'))
+      b.setAttribute('aria-pressed', String(Number(b.dataset.frameLimit) === count));
+    hint.classList.toggle('warn', !times.length);
+    if (audioOnly) hint.textContent = '';
+    else if (!valid) hint.textContent = '请在视频内选择不超过 600 秒的有效时段';
+    else if (!validLimit(count)) hint.textContent = `请输入 1–${max} 之间的整数`;
+    else if (times.length) {
+      const gap = times.length > 1 ? (times.at(-1) - times[0]) / (times.length - 1) : 0;
+      const interval = !gap ? '仅取选段起点' : gap === 1 ? '每秒 1 帧' :
+        `平均每 ${Number(gap.toFixed(2))} 秒 1 帧`;
+      hint.textContent = `预计采样 ${times.length} 帧 · ${interval}`;
+    }
     $('aiPrivacy').textContent = audioOnly
       ? '只发送豆包声和时间。复制当前稿，替换选段内的豆包原话，保留参考步骤与指导窗口。'
-      : '发送目标、时间和逐秒画面，超过 96 秒时均匀选取 96 张 JPEG' +
-        (voice?.checked ? ' 和人声 WAV' : '') +
-        '。不发送豆包声、文件名或已有标注。另存独立候选稿。';
+      : '发送目标、时间和抽样画面' + (voice?.checked ? '，附加人声 WAV' : '') +
+        '。不发送豆包声、文件名或已有标注。帧数越多，耗时和用量通常越高。大选段会自动压缩图片。';
     $('promptText').textContent = config.prompts?.[mode.value] || '请更新本机启动程序';
   }
+  bind($('refInputs'), '[data-frame-limit]', b => {
+    limit.value = b.dataset.frameLimit;
+    paint();
+  });
+  for (const el of [$('aiStart'), $('aiEnd'), limit]) el.oninput = paint;
   if ($('try30')) {
     click('try30', () => {
       const start = $('aiStart').valueAsNumber;
       if (!between(start, 0, video.duration - 0.01)) return notify('请先选择有效起点');
       $('aiEnd').value = round(Math.min(start + 30, video.duration));
+      paint();
     });
     click('allTime', () => {
       $('aiStart').value = 0;
       $('aiEnd').value = Math.min(video.duration, 600);
+      paint();
     });
   }
   mode.onchange = paint;
@@ -175,21 +230,21 @@ export function autoSheet(ctx, r) {
     download('Astra-' + mode.value + '.md', $('promptText').textContent, 'text/markdown')
   );
   click('generate', async () => {
-    const start = round($('aiStart').valueAsNumber),
-      end = round($('aiEnd').valueAsNumber),
-      profile = mode.value;
+    const { start, end, valid, times, count } = selection();
+    const profile = mode.value;
     const second = profile === 'astra-assistant',
       role = second ? 'assistant' : 'user',
       goal = second ? '' : val('aiGoal');
     const useVoice = second || voice?.checked;
-    if (
-      !between(start, 0, video.duration) ||
-      !between(end, 0, video.duration) ||
-      end - start < 0.01 ||
-      end - start > 600.001 ||
-      goal.length > 300
-    )
+    if (!valid || goal.length > 300)
       return notify('目标最多 300 字，选段须在视频内且不超过 600 秒');
+    if (!second) {
+      if (!validLimit(count)) {
+        limit.focus();
+        return notify(`采样帧数上限须为 1–${max} 之间的整数`);
+      }
+      try { localStorage.setItem(framePreference, String(count)); } catch { /* Optional preference. */ }
+    }
     if (second && !(target.events.length || target.windows?.length || target.astra?.initial))
       return notify('请先独立标注参考步骤或指导时机，再对照豆包回答');
     const snapshot = structuredClone(target),
@@ -220,9 +275,10 @@ export function autoSheet(ctx, r) {
           start,
           end,
           (i, n) => job.report('本地抽帧', i + ' / ' + n + ' 帧'),
-          96,
+          count,
           job.signal,
-          visualSamples(start,end,96)
+          times,
+          payload.audio?.length ?? 0
         );
       const reply = await job.predict(payload);
       if (reply.profile !== profile) throw Error('服务版本不匹配，请更新启动程序');
