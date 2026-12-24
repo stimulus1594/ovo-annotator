@@ -19,7 +19,7 @@ from annotator.__main__ import HERE, HOLO, MEDIA
 SOURCE = HERE / "desktop"
 STATIC = HERE / "static"
 OUTPUT = HERE.parent / "dist"
-VERSION = "1.3.2"
+VERSION = "1.3.3"
 FILES = (
     "app.mjs",
     "prediction.mjs",
@@ -244,7 +244,7 @@ def compile_all(temp, release):
         "CFBundleExecutable": "OVO",
         "CFBundleIconFile": "OVO",
         "CFBundleShortVersionString": VERSION,
-        "CFBundleVersion": "10",
+        "CFBundleVersion": "11",
         "LSMinimumSystemVersion": "13.0",
         "LSUIElement": True,
         "NSHighResolutionCapable": True,
@@ -305,7 +305,7 @@ def main():
             manual = OUTPUT / "使用手册" / "OVO-1.0-视频标注台使用手册.pdf"
         for name in (
             "数据标注快速指南.md", "Astra-数据集标注指南.md",
-            "annotation-workspace.png", "phase-tree.png", "phase-graph.png", "step-or.png",
+            "annotation-workspace.png", "phase-tree.png", "phase-graph.png", "step-or.png", "delete-guidance.png",
         ):
             shutil.copyfile(HERE / "docs" / name, release / name)
         if manual.is_file():

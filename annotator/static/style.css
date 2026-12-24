@@ -4514,3 +4514,32 @@ dialog:has(.astraSampling) #aiStatus:empty { display: none; }
   .samplePresets { gap: 4px; flex-wrap: wrap; }
   .samplePresets button { padding-inline: 4px; }
 }
+
+/* Keep the time ranges and the confirmation together beside the video. */
+.liveTree #nodeOperation:has(.linkedWindows) {
+  max-height: min(340px, 51vh);
+  background: #f8f9ff;
+  color: #354361;
+}
+.linkedWindows {
+  max-height: 112px;
+  overflow: auto;
+  margin: 6px 0;
+  scrollbar-width: thin;
+}
+.linkedWindows button {
+  display: grid;
+  justify-items: start;
+  justify-content: stretch;
+  gap: 1px;
+  padding: 6px 8px;
+  width: 100%;
+  height: auto;
+  font-size: 12px;
+  text-align: left;
+  white-space: normal;
+}
+.linkedWindows button + button { margin-top: 4px; }
+.linkedWindows time { font: 600 11px var(--mono); color: var(--main); }
+.linkedWindows span { min-width: 0; overflow-wrap: anywhere; }
+#replacementStep { font-size: 12px; height: 31px; margin: 4px 0 6px; }

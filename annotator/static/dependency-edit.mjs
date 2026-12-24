@@ -1,4 +1,4 @@
-import { byId, dependencyGraph, flowProblems, stepsOf } from './behavior.mjs';
+import { byId, dependencyGraph, flowProblems, ranges, stepsOf } from './behavior.mjs';
 import { activeVersion, ruleAt, ruleKey, editRule, setRule, leaves, remap } from './requirements.mjs';
 import { recordReview, recheckEvidence } from './progress.mjs';
 
@@ -209,24 +209,70 @@ function withoutStep(rule, id) {
   return typeof result === 'string' ? { all: [result] } : result;
 }
 
+// Explicit guidance windows and secondary targets on error records can
+// outlive a fine step. Standalone visual tracks require their original owner.
+export function linkedGuidance(doc, id) {
+  if (byId(doc, id)?.kind !== 'fine') return [];
+  const linked = row => row.targets?.includes(id);
+  return [
+    ...(doc.windows || []).filter(w => !w.visualOnly && linked(w)),
+    ...doc.events.filter(e => e.kind === 'error' && e.parent !== id && linked(e)),
+  ].sort((a, b) => a.start - b.start);
+}
+
+function detachGuidance(next, id, replacement) {
+  const rows = linkedGuidance(next, id);
+  if (!rows.length) return;
+  if (replacement && (replacement === id || byId(next, replacement)?.kind !== 'fine'))
+    throw Error('请选择其他细步骤');
+  const reopen = key => {
+    const review = next.astra?.reviews?.[key];
+    if (review?.status === '通过') review.status = '待审';
+  };
+  for (const row of rows) {
+    const targets = row.targets.filter(t => t !== id);
+    if (replacement && !targets.includes(replacement)) targets.push(replacement);
+    if (row.kind === 'error') {
+      // With no explicit targets the legacy renderer falls back to the
+      // parent. Keep the old hint as a separate draft instead of retargeting it.
+      if (!row.skipWindow && !targets.length && row.until > row.end) {
+        const guide = ranges(next).find(w => w.id === row.id && w.action === 'guide');
+        if (!guide) throw Error('请先核对该报错的纠正提示');
+        (next.windows ??= []).push({ ...guide, targets: [], promptDraft: true });
+        row.skipWindow = true;
+      }
+      row.reviewed = false;
+      reopen('deviation:' + row.id);
+    } else if (row.action === 'guide') {
+      row.promptDraft = true;
+    }
+    row.targets = targets;
+    reopen('guidance:' + row.id);
+  }
+  if (next.astra) next.astra.guideReview = next.astra.safe = false;
+}
+
 // Both the sidebar and the left graph use the same deletion plan. Only
 // structural edges are disposable. Never cascade-delete a recording or hint.
-export function planRemoval(doc, id) {
+export function planRemoval(doc, id, { keepGuidance = false, replacement = '' } = {}) {
   const item = byId(doc, id);
   if (!item) throw Error('找不到要删除的标注');
+  const detach = keepGuidance && item.kind === 'fine';
   const protectedBy = new Set();
   for (const e of doc.events) {
     if (e.parent === id) protectedBy.add(e.kind === 'fine' ? '子步骤' : '报错或问答');
-    if (e.targets?.includes(id)) protectedBy.add('纠正提示');
+    if (e.targets?.includes(id) && !(detach && e.kind === 'error')) protectedBy.add('纠正提示');
   }
   for (const w of doc.windows || [])
-    if (w.targets?.includes(id)) protectedBy.add(w.visualOnly ? '逐秒视觉标注' : '指导窗口');
+    if (w.targets?.includes(id) && (!detach || w.visualOnly))
+      protectedBy.add(w.visualOnly ? '逐秒视觉标注' : '指导窗口');
   for (const e of [...doc.events, ...(doc.outside || [])]) {
     if (e.target === id || e.astraDeviation?.blocked_ids?.includes(id))
       protectedBy.add('偏差与恢复');
   }
   if (protectedBy.size) throw Error('请先调整关联的' + [...protectedBy].join('、') + '，原标注已保留');
   const next = structuredClone(doc);
+  if (detach) detachGuidance(next, id, replacement);
   next.events = next.events.filter((e) => e.id !== id);
   const reviews = next.astra?.reviews || {};
   let links = 0, proofs = 0;

@@ -52,7 +52,8 @@ const media = player(S, {
     collection?.caption(t);
   },
 });
-const side = sidebar(S, media, commit, () => tree?.preview(), (node) => tree?.focusSaved(node));
+const side = sidebar(S, media, commit, () => tree?.preview(),
+  node => tree?.focusSaved(node), id => tree?.removeStep(id));
 tree = liveTree(S, media, side, commit, layout => rememberChange({ layout }));
 const showRecords = reviewMode && reviewPanel(S, media, side, commit, async (id, at) => {
   if (!videos.some((v) => v.id === id)) return notify('当前安装未提供这段案例视频');

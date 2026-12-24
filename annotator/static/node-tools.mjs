@@ -1,7 +1,8 @@
-import { $, click, bind, esc, notify } from './ui.mjs';
+import { $, click, bind, esc, notify, opts } from './ui.mjs';
+import { time } from './core.mjs';
 import { byId, stepsOf } from './behavior.mjs';
 import { prettyRule, ruleAt, ruleKey } from './requirements.mjs';
-import { createJunction, changeConnection, planRemoval, moveStep, reconnect, proposeRule } from './dependency-edit.mjs';
+import { createJunction, changeConnection, linkedGuidance, planRemoval, moveStep, reconnect, proposeRule } from './dependency-edit.mjs';
 
 // The canvas owns selection only. Every completed edit goes through the same
 // document, history and validation as an edit in the annotation list.
@@ -90,8 +91,19 @@ export function nodeTools({ S, media, side, graphTools, commit, refresh, focus, 
         message: `「${name(change.id)}」前置由 ${show(ruleAt(target, media.now()))} 改为 ${show(change.rule)}。保留所有标注。` });
       return;
     }
-    const { next, impact } = planRemoval(S.doc, id);
+    removeStep(id);
+  }
+  function removeStep(id) {
+    if (op || !guard()) return;
+    const rows = linkedGuidance(S.doc, id);
+    const { next, impact } = planRemoval(S.doc, id, { keepGuidance: rows.length > 0 });
     const node = byId(S.doc, id);
+    if (rows.length) {
+      begin('unlink', { stepId: id, rows, impact, replacement: '', next });
+      box.scrollTop = 0;
+      box.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     begin('remove', {
       label: `删除「${name(id)}」？`,
       message: `同步删除对应${node.kind === 'coarse' ? '粗标' : '细标'}。${esc(impact)}${impact ? '。' : ''}可用时间轴撤销。`,
@@ -290,9 +302,34 @@ export function nodeTools({ S, media, side, graphTools, commit, refresh, focus, 
       cancel();
       side.add(action, parent);
     } else if (action === 'apply') {
+      if (op.kind === 'unlink') {
+        const next = op.replacement ? planRemoval(S.doc, op.stepId, {
+          keepGuidance: true, replacement: op.replacement,
+        }).next : op.next;
+        return finish(next, op.replacement || null);
+      }
       if (op.kind === 'remove' || op.kind === 'expand') return finish(op.next, op.id);
       if (op.operator) createGroup(op.operator, op.inputs);
     }
+  }
+  function guidanceDetails() {
+    const { stepId, rows, impact, replacement } = op;
+    const actions = { guide: '提示', wait: '等待', stop: '撤下', unknown: '未确定' };
+    const entries = rows.map((r, i) => {
+      const type = r.kind === 'error' ? '纠正提示' : actions[r.action];
+      const label = r.correction || r.voiceText || r.reason || r.label || r.id;
+      return `<button type="button" data-show-window="${i}" title="回看这段视频">
+        <time>${time(r.start)} – ${time(r.end)}</time><span>${type} · ${esc(label)}</span></button>`;
+    }).join('');
+    const candidates = stepsOf(S.doc).filter(e => e.id !== stepId)
+      .map(e => [e.id, e.label + ' · ' + time(e.start)]);
+    return `<b>删除「${name(stepId)}」？</b>
+      <div>有 ${rows.length} 条关联记录，点下方时段可回看。</div>
+      <div class="linkedWindows">${entries}</div>
+      <label>这些记录的目标步骤
+      <select id="replacementStep">${opts([['', '仅解除与本步骤的关联'], ...candidates], replacement)}</select></label>
+      <div>保留原内容和其他目标。受影响的提示转为草稿，可在「提示」中补改。
+      ${impact ? esc(impact) + '。' : ''}删除后可撤销。</div>`;
   }
   function paint() {
     const graph = view.graphMode;
@@ -322,7 +359,10 @@ export function nodeTools({ S, media, side, graphTools, commit, refresh, focus, 
     }
     if (!op) return;
     let msg = '', actions = '';
-    if (op.kind === 'new') {
+    if (op.kind === 'unlink') {
+      msg = guidanceDetails();
+      actions = button('apply', '保留记录并删除步骤', 'danger');
+    } else if (op.kind === 'new') {
       msg = '新建节点';
       actions = button('coarse', '阶段 · 粗标') + button('fine', '步骤 · 细标', 'tint');
     } else if (op.kind === 'group') {
@@ -341,10 +381,15 @@ export function nodeTools({ S, media, side, graphTools, commit, refresh, focus, 
     }
     box.innerHTML = `<div>${msg}</div><div class="nodeChoices ${op.kind === 'new' ? 'nodeKinds' : ''}">${actions}${button('cancel', '取消')}</div>`;
     if (op.kind === 'group' && op.operator) box.querySelector('[data-node-action=apply]').disabled = op.inputs.size < 2;
+    if (op.kind === 'unlink') {
+      $('replacementStep').onchange = e => { op.replacement = e.target.value; };
+      bind(box, '[data-show-window]', b => media.seek(op.rows[+b.dataset.showWindow].start));
+    }
     bind(box, '[data-node-action]', (b) => run(() => perform(b.dataset.nodeAction)));
   }
   return {
     cancel,
+    removeStep: id => run(() => removeStep(id)),
     busy: () => !!op || !!drag?.ghost,
     guard,
     startLink(source) {

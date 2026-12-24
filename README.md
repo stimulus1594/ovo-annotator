@@ -1,8 +1,8 @@
-# OVO 视频标注台 1.3.2
+# OVO 视频标注台 1.3.3
 
-[下载 Windows、Mac、Linux 三平台包](https://github.com/stimulus1594/ovo-annotator/archive/refs/heads/codex/ovo-1.3.2-downloads.zip) · [标注快速指南](annotator/docs/数据标注快速指南.md) · [Astra 数据集说明](Astra-Guide.md) · [文件校验值](https://github.com/stimulus1594/ovo-annotator/blob/codex/ovo-1.3.2-downloads/SHA256SUMS.txt)
+[下载 Windows、Mac、Linux 三平台包](https://github.com/stimulus1594/ovo-annotator/archive/refs/heads/codex/ovo-1.3.3-downloads.zip) · [标注快速指南](annotator/docs/数据标注快速指南.md) · [Astra 数据集说明](Astra-Guide.md) · [文件校验值](https://github.com/stimulus1594/ovo-annotator/blob/codex/ovo-1.3.3-downloads/SHA256SUMS.txt)
 
-在同一窗口查看案例进度、行为树、依赖图、视频与时间轴。手工标注无需安装 Python、Node.js 或配置模型账号。顶部的下载链接指向独立的 1.3.2 下载分支。下载后先完整解压。
+在同一窗口查看案例进度、行为树、依赖图、视频与时间轴。手工标注无需安装 Python、Node.js 或配置模型账号。顶部的下载链接指向独立的 1.3.3 下载分支。下载后先完整解压。
 
 | 平台 | 入口 |
 | --- | --- |
@@ -12,6 +12,12 @@
 | 浏览器离线标注 | 用 Chrome 或 Edge 打开包内的 `OVO-Offline.html` |
 
 ![案例列表、行为树和依赖图同屏](annotator/docs/annotation-workspace.png)
+
+## 删除有关联提示的步骤
+
+在行为树或标注列表中删除细步骤时，点列出的时段回看视频。可以仅解除与该步骤的关联，也可以把关联转给其他细步骤。点 **保留记录并删除步骤** 后，相关提示会转为草稿，原时段、文字和画面位置都会保留。在右侧 **提示** 中双击草稿，核对目标后重新确认。误删可在时间轴上点 **撤销**。
+
+[查看操作示例](annotator/docs/delete-guidance.png)
 
 ## 长视频预标
 

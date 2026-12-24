@@ -259,3 +259,71 @@ test('attaching a standalone group preserves unrelated prerequisites and rejects
   assert.deepEqual(byId(linked,'f3').gates,[['f4'],['f2','f5']]);
   assert.equal(flowProblems(linked).length,0);
 });
+
+test('removing a step can retain prompt content, visual evidence and the other target', () => {
+  const doc = example('gpu');
+  doc.windows = [
+    { id:'A', action:'guide', targets:['f4'], start:14, end:16, modes:['text','point'],
+      correction:'看显卡', reason:'位置', frame:14, cue:{type:'point',x:.4,y:.5},
+      cueTrack:[{time:14,cue:{type:'point',x:.4,y:.5}},{time:15,cue:null}],
+      visualReviewed:true, startEvidence:['V1'], endEvidence:['V2'] },
+    { id:'B', action:'guide', targets:['f4','f3'], start:16, end:18, modes:['text'], correction:'检查卡扣' },
+    { id:'C', action:'wait', targets:['f4'], start:18, end:20, reason:'等动作结束' },
+    { id:'D', action:'stop', targets:['f3'], start:20, end:21 },
+  ];
+  doc.astra = { guideReview:true, safe:true, reviews:{
+    'guidance:A':{status:'通过',note:'旧备注'}, 'guidance:B':{status:'通过'},
+    'guidance:C':{status:'通过'}, 'guidance:D':{status:'通过'},
+  }};
+  const before = structuredClone(doc);
+  assert.throws(()=>planRemoval(doc,'f4'),/指导窗口/);
+  const {next}=planRemoval(doc,'f4',{keepGuidance:true});
+  assert.deepEqual(doc,before);
+  assert.equal(byId(next,'f4'),undefined);
+  assert.deepEqual(next.windows[0],{...before.windows[0],targets:[],promptDraft:true});
+  assert.deepEqual(next.windows[1],{...before.windows[1],targets:['f3'],promptDraft:true});
+  assert.deepEqual(next.windows[2],{...before.windows[2],targets:[]});
+  assert.deepEqual(next.windows[3],before.windows[3]);
+  assert.equal(next.astra.reviews['guidance:A'].note,'旧备注');
+  for (const w of ['A','B','C']) assert.equal(next.astra.reviews['guidance:'+w].status,'待审');
+  assert.equal(next.astra.reviews['guidance:D'].status,'通过');
+  assert.equal(next.astra.guideReview,false);
+  assert.equal(next.astra.safe,false);
+  assert.deepEqual(flowProblems(readDoc(next,next.video)),[]);
+  const moved=planRemoval(doc,'f4',{keepGuidance:true,replacement:'f3'}).next;
+  assert.deepEqual(moved.windows.map(w=>w.targets),[['f3'],['f3'],['f3'],['f3']]);
+  for (const replacement of ['f4','invalid','c1'])
+    assert.throws(()=>planRemoval(doc,'f4',{keepGuidance:true,replacement}),/其他细步骤/);
+  doc.windows.push({id:'vis',visualOnly:true,action:'guide',targets:['f4'],start:14,end:15});
+  assert.throws(()=>planRemoval(doc,'f4',{keepGuidance:true}),/逐秒视觉/);
+  assert.throws(()=>planRemoval(doc,'f5',{keepGuidance:true}),/报错/);
+});
+
+test('a corrected action can share a prompt target without deleting the original error', () => {
+  const doc = example('coffee');
+  const {next} = planRemoval(doc,'F26',{keepGuidance:true});
+  assert.deepEqual(next.windows.find(w=>w.id==='take').targets,['F25']);
+  assert.equal(next.windows.find(w=>w.id==='take').promptDraft,true);
+  assert.deepEqual(byId(next,'D24').targets,['F25','F28']);
+  assert.equal(byId(next,'D24').parent,'F28');
+  assert.deepEqual(flowProblems(next),[]);
+  assert.throws(()=>planRemoval(doc,'F28',{keepGuidance:true}),/报错/);
+});
+
+test('removing the last secondary target of an error keeps its guidance as a separate draft', () => {
+  const doc = example('gpu');
+  const error = byId(doc, 'e1');
+  error.targets = ['f4'];
+  const { next } = planRemoval(doc, 'f4', {keepGuidance:true});
+  assert.equal(byId(next,'e1').parent, 'f5');
+  assert.equal(byId(next,'e1').skipWindow, true);
+  assert.equal(next.windows.length,1);
+  const guide=next.windows[0];
+  assert.equal(guide.start,error.end);
+  assert.equal(guide.end,error.until);
+  assert.equal(guide.correction,error.correction);
+  assert.deepEqual(guide.targets,[]);
+  assert.equal(guide.promptDraft,true);
+  assert.deepEqual(guide.cue,error.cue);
+  assert.deepEqual(flowProblems(readDoc(next,next.video)),[]);
+});

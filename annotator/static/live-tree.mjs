@@ -557,6 +557,11 @@ export function liveTree(S, media, side, commit, rememberLayout) {
     },
     busy,
     cancelOperation: () => surface.abort() || nodes.cancel(),
+    removeStep(id) {
+      if (busy()) return notify('请先完成或取消左侧操作');
+      if (panel.hidden) show(true);
+      nodes.removeStep(id);
+    },
     restoreLayout: surface.restore,
     focusSaved,
     focusGraph,

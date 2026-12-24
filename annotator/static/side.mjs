@@ -1,6 +1,6 @@
 import { guideList, guideEditor, newOrExisting } from './guide-editor.mjs';
 import { guideRows, promptIssues, reviewedGuide, promptLabel, modeLabel } from './guidance.mjs';
-import { planRemoval } from './dependency-edit.mjs';
+import { linkedGuidance, planRemoval } from './dependency-edit.mjs';
 import { categories, kinds, order, time, uid, round, validCue, issues, between } from './core.mjs';
 import { $, icon, click, bind, esc, opts, notify, modal } from './ui.mjs';
 import { flowProblems, eventsAt, phaseNames, stateAt } from './behavior.mjs';
@@ -24,7 +24,7 @@ const placeholders = {
 };
 const choices = Object.entries(kinds);
 
-export function sidebar(S, media, commit, onDraftChange, onNodeSaved) {
+export function sidebar(S, media, commit, onDraftChange, onNodeSaved, onLinkedRemoval) {
   let guides = false,
     page = null,
     visiblePrompts = [],
@@ -754,6 +754,7 @@ export function sidebar(S, media, commit, onDraftChange, onNodeSaved) {
     if (old)
       click('remove', () => {
         try {
+          if (linkedGuidance(S.doc, e.id).length) return onLinkedRemoval(e.id);
           const { next, impact } = planRemoval(S.doc, e.id);
           if (!confirm('删除「' + old.label + '」？' + (impact ? impact + '。' : '') + '可撤销。')) return;
           leave(true);
